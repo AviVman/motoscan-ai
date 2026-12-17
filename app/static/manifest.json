@@ -1,0 +1,10 @@
+{
+  "name": "MotoScan AI – קליטת מסמכי ספקים למוסך",
+  "short_name": "MotoScan AI",
+  "lang": "he",
+  "dir": "rtl",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#0f172a"
+}

@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MotoScan | קליטת תעודות משלוח וחלפים</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Hebrew:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="shell">
+    <!-- Top Bar (Shopify Polaris Style) -->
+    <header class="topbar">
+      <div class="topbar-inner">
+        <button class="brand-btn" onclick="setView('home')">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 7V5a1 1 0 0 1 1-1h2"/>
+              <path d="M20 7V5a1 1 0 0 0-1-1h-2"/>
+              <path d="M4 17v2a1 1 0 0 0 1 1h2"/>
+              <path d="M20 17v2a1 1 0 0 1-1 1h-2"/>
+              <line x1="7" y1="12" x2="17" y2="12"/>
+            </svg>
+          </span>
+          <span class="brand-text">
+            <strong class="brand-name">MotoScan</strong>
+            <span class="brand-garage" id="navGarageName">מוסך דרום אופנועים</span>
+          </span>
+        </button>
+
+        <nav class="nav-tabs" aria-label="ניווט ראשי">
+          <button class="nav-tab active" data-view="home">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/></svg>
+            <span>ראשי</span>
+          </button>
+          <button class="nav-tab" data-view="orders">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 3 7l9 5 9-5-9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/></svg>
+            <span>הזמנות</span>
+          </button>
+          <button class="nav-tab" data-view="archive">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></svg>
+            <span>ארכיון</span>
+          </button>
+          <button class="nav-tab nav-tab-icon" data-view="settings" title="הגדרות" aria-label="הגדרות">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+          </button>
+        </nav>
+      </div>
+    </header>
+
+    <div id="toastContainer" class="toast-container"></div>
+
+    <main id="viewRoot" class="page-wrap"></main>
+  </div>
+
+  <!-- Hidden Quick Camera / File Input -->
+  <input type="file" id="globalFileInput" accept="image/*,application/pdf" capture="environment" style="display:none" />
+
+  <!-- Processing Modal -->
+  <div id="loadingOverlay" class="loading-overlay hidden">
+    <div class="loading-card">
+      <div class="spinner"></div>
+      <h2 id="loadingTitle">קורא את התעודה...</h2>
+      <p id="loadingDesc">בודק את הפריטים, הכמויות והמחירים מול ההזמנות הפתוחות</p>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

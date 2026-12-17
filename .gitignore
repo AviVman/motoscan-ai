@@ -1,0 +1,16 @@
+# Local SQLite database
+app/motoscan.db
+*.db
+*.db-journal
+
+# Python cache
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Secrets & OS
+.env
+.env.local
+.DS_Store
+Thumbs.db

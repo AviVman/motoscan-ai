@@ -1,0 +1,1185 @@
+// MotoScan — Art-Directed Polaris + Workshop Orange UX
+// Features: Progressive Disclosure, Auto-Save, Paper Line Sync, Swiss-Grid Alignment
+
+const state = {
+  view: "home",
+  activeDocId: null,
+  homeFilter: "all", // all | pending | approved | completed
+  showPaper: true,
+  manualChecklist: false,
+  expandedLineIds: new Set(),
+  highlightLine: null,
+  zoomPct: 100,
+  dashboard: null,
+  renderSeq: 0,
+};
+
+const DOC_TYPE_HE = {
+  delivery_note: "תעודת משלוח",
+  invoice: "חשבונית מס",
+  receipt_invoice: "חשבונית מס/קבלה",
+  credit_note: "תעודת זיכוי",
+};
+
+const ICONS = {
+  camera: `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z"/><circle cx="12" cy="13" r="3"/></svg>`,
+  file: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>`,
+  check: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`,
+  download: `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`,
+  upload: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>`,
+  list: `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>`,
+  copy: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>`,
+  send: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>`,
+  arrowRight: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>`,
+  search: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>`,
+  alert: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>`,
+  edit: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>`,
+  refresh: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>`,
+};
+
+// --- Helpers ---
+
+async function api(path, options = {}) {
+  const res = await fetch(path, {
+    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+    ...options,
+  });
+  if (!res.ok) {
+    let msg = "אירעה שגיאה, נסה שוב";
+    try {
+      const d = await res.json();
+      if (d.error) msg = d.error;
+    } catch (_) {}
+    throw new Error(msg);
+  }
+  return res.json();
+}
+
+function esc(s) {
+  return String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+// Always 2 decimals, crisp spacing between ₪ and digits
+function money(n) {
+  if (n === null || n === undefined || Number.isNaN(Number(n))) return "—";
+  const formatted = Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return `<span class="money">₪\u2009${formatted}</span>`;
+}
+
+function moneyPlain(n) {
+  if (n === null || n === undefined || Number.isNaN(Number(n))) return "—";
+  return `₪ ${Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function supInitial(name) {
+  const clean = String(name || "ס").trim();
+  return clean.charAt(0) || "ס";
+}
+
+function showToast(msg, type = "") {
+  const box = document.getElementById("toastContainer");
+  const el = document.createElement("div");
+  el.className = `toast ${type}`;
+  el.textContent = msg;
+  box.appendChild(el);
+  setTimeout(() => el.remove(), 3000);
+}
+
+function setLoading(show, title = "קורא את התעודה...", desc = "בודק פריטים, כמויות ומחירים מול ההזמנות הפתוחות") {
+  document.getElementById("loadingTitle").textContent = title;
+  document.getElementById("loadingDesc").textContent = desc;
+  document.getElementById("loadingOverlay").classList.toggle("hidden", !show);
+}
+
+function copyVal(val, label) {
+  navigator.clipboard?.writeText(String(val));
+  showToast(`הועתק ${label}: ${val}`, "success");
+}
+
+function openCameraPicker() {
+  document.getElementById("globalFileInput").click();
+}
+
+// Unified Status Grammar:
+// Red = Exceptions | Amber = Pending Review | Workshop Orange = Approved (Next: Nesher) | Green = Completed
+function docStatusBadge(doc, overrideExceptionCount = null) {
+  if (doc.status === "has_exceptions") {
+    const c = overrideExceptionCount !== null ? overrideExceptionCount : (doc.exception_count || 1);
+    return `<span class="badge badge-danger"><span class="dot dot-red"></span>לבדיקה (${c} ${c === 1 ? "פריט" : "פריטים"})</span>`;
+  }
+  if (doc.status === "needs_review") {
+    return `<span class="badge badge-warning"><span class="dot dot-amber"></span>ממתין לאישור</span>`;
+  }
+  if (doc.status === "approved") {
+    return `<span class="badge badge-accent"><span class="dot dot-orange"></span>אושר – להעברה לנשר</span>`;
+  }
+  if (doc.status === "exported") {
+    return `<span class="badge badge-success"><span class="dot dot-green"></span>הועבר לנשר</span>`;
+  }
+  if (doc.status === "synced_to_nesher") {
+    return `<span class="badge badge-success"><span class="dot dot-green"></span>נקלט בנשר</span>`;
+  }
+  return `<span class="badge badge-neutral">בטיפול</span>`;
+}
+
+// --- Navigation (Race-Condition Guarded) ---
+
+function setView(view, docId = null) {
+  state.view = view;
+  if (docId !== null) {
+    if (state.activeDocId !== docId) {
+      state.expandedLineIds = new Set();
+      state.highlightLine = null;
+    }
+    state.activeDocId = docId;
+    state.manualChecklist = false;
+  }
+  document.querySelectorAll(".nav-tab").forEach((b) => {
+    b.classList.toggle("active", b.dataset.view === view);
+  });
+  window.scrollTo({ top: 0, behavior: "instant" });
+  render();
+}
+
+async function render() {
+  const seq = ++state.renderSeq;
+  const root = document.getElementById("viewRoot");
+  try {
+    if (state.view === "home") await renderHome(root, seq);
+    else if (state.view === "review") await renderReview(root, state.activeDocId, seq);
+    else if (state.view === "orders") await renderOrders(root, seq);
+    else if (state.view === "archive") await renderArchive(root, seq);
+    else if (state.view === "settings") await renderSettings(root, seq);
+  } catch (err) {
+    if (seq !== state.renderSeq) return;
+    root.innerHTML = `<div class="card card-pad" style="color:var(--danger);font-weight:600">${esc(err.message)}</div>`;
+  }
+}
+
+// --- 1. HOME ---
+
+async function renderHome(root, seq) {
+  const data = await api("/api/dashboard");
+  if (seq !== state.renderSeq) return;
+
+  state.dashboard = data;
+  document.getElementById("navGarageName").textContent = data.tenant.name;
+  const st = data.stats;
+
+  const demos = [
+    { id: "metro_mixed", label: "מטרו מוטור (פער מחיר ומק״ט חדש)" },
+    { id: "avnir_clean", label: "עופר אבניר (הכול תואם)" },
+    { id: "ofnoit_extra", label: "אופנועית (כולל משלוח)" },
+  ];
+
+  // Apply clickable KPI filter
+  const allDocs = data.recent_documents || [];
+  const filteredDocs = allDocs.filter((d) => {
+    if (state.homeFilter === "pending") return ["has_exceptions", "needs_review"].includes(d.status);
+    if (state.homeFilter === "approved") return d.status === "approved";
+    if (state.homeFilter === "completed") return ["exported", "synced_to_nesher"].includes(d.status);
+    return true;
+  });
+
+  const filterTitle =
+    state.homeFilter === "pending"
+      ? "תעודות הממתינות לבדיקה"
+      : state.homeFilter === "approved"
+      ? "תעודות שאושרו ומוכנות לנשר"
+      : state.homeFilter === "completed"
+      ? "תעודות שכבר הועברו לנשר"
+      : "תעודות אחרונות";
+
+  root.innerHTML = `
+    <!-- Grounded Polaris Action Hero with Drag & Drop -->
+    <section class="scan-hero" id="heroDropZone">
+      <div class="scan-hero-main">
+        <div>
+          <h1>קליטת תעודת משלוח חדשה</h1>
+          <p>מצלמים את הדף, מאשרים רק את החריגות ומעבירים לנשר בלי להקליד ידנית.</p>
+          <div class="hero-steps">
+            <span class="hero-step-chip"><span class="hero-step-num">01</span>צילום או העלאה</span>
+            <span class="hero-step-chip"><span class="hero-step-num">02</span>בדיקה ואישור</span>
+            <span class="hero-step-chip"><span class="hero-step-num">03</span>העברה לנשר</span>
+          </div>
+        </div>
+        <div class="scan-hero-cta">
+          <button class="btn btn-primary btn-lg" onclick="openCameraPicker()">
+            ${ICONS.camera}
+            <span>צלם או העלה תעודה</span>
+          </button>
+          <span class="drop-hint">או גרור קובץ תמונה / PDF לכאן</span>
+        </div>
+      </div>
+
+      <div class="demo-strip">
+        <span class="demo-label">להדגמה מהירה ללא דף:</span>
+        ${demos
+          .map(
+            (d) =>
+              `<button class="btn btn-sm" onclick="runDemoScan('${d.id}')">${ICONS.file}<span>${d.label}</span></button>`
+          )
+          .join("")}
+      </div>
+    </section>
+
+    <!-- Clickable KPI Filter Bar -->
+    <section class="stats-card" aria-label="סינון לפי סטטוס">
+      <button class="stat-cell ${state.homeFilter === "pending" ? "active-filter" : ""}" onclick="toggleHomeFilter('pending')">
+        <div class="stat-label"><span class="dot dot-red"></span>ממתינות לבדיקה שלך</div>
+        <div class="stat-value">${st.pending_review}</div>
+      </button>
+      <button class="stat-cell ${state.homeFilter === "approved" ? "active-filter" : ""}" onclick="toggleHomeFilter('approved')">
+        <div class="stat-label"><span class="dot dot-orange"></span>אושרו – מוכנות לנשר</div>
+        <div class="stat-value">${st.approved_ready}</div>
+      </button>
+      <button class="stat-cell ${state.homeFilter === "completed" ? "active-filter" : ""}" onclick="toggleHomeFilter('completed')">
+        <div class="stat-label"><span class="dot dot-green"></span>כבר הועברו לנשר</div>
+        <div class="stat-value">${st.completed}</div>
+      </button>
+    </section>
+
+    <!-- Swiss-Grid Recent Documents Card -->
+    <section class="card">
+      <div class="card-header">
+        <div style="display:flex;align-items:center;gap:10px">
+          <h2 class="card-title">${filterTitle}</h2>
+          ${
+            state.homeFilter !== "all"
+              ? `<button class="btn btn-ghost btn-sm" onclick="toggleHomeFilter('all')">הצג הכול</button>`
+              : ""
+          }
+        </div>
+        <button class="btn btn-sm" onclick="setView('archive')">לכל התעודות</button>
+      </div>
+
+      ${
+        filteredDocs.length === 0
+          ? `<div class="card-pad" style="text-align:center;color:var(--ink-muted)">אין תעודות בסטטוס זה כרגע.</div>`
+          : `
+        <div class="doc-table-head">
+          <span></span>
+          <span>ספק ומסמך</span>
+          <span>סטטוס</span>
+          <span style="text-align:left">סה"כ</span>
+          <span></span>
+        </div>
+        <div>
+          ${filteredDocs.map((d) => renderDocRow(d)).join("")}
+        </div>`
+      }
+    </section>
+  `;
+
+  // Wire Drag & Drop directly onto Hero
+  const dropZone = document.getElementById("heroDropZone");
+  if (dropZone) {
+    dropZone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      dropZone.classList.add("dragover");
+    });
+    dropZone.addEventListener("dragleave", () => dropZone.classList.remove("dragover"));
+    dropZone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropZone.classList.remove("dragover");
+      const file = e.dataTransfer?.files?.[0];
+      if (file) processUploadedFile(file);
+    });
+  }
+}
+
+function renderDocRow(d) {
+  const isPending = ["has_exceptions", "needs_review"].includes(d.status);
+  const isApproved = d.status === "approved";
+  const btnLabel = isPending ? "בדוק ואשר" : isApproved ? "העבר לנשר" : "צפה";
+  const btnCls = d.status === "has_exceptions" ? "btn-primary" : isApproved ? "btn-accent" : "";
+
+  return `
+    <div class="doc-row" onclick="setView('review', '${d.id}')">
+      <span class="sup-monogram">${esc(supInitial(d.extracted_supplier_name))}</span>
+      <div style="min-width:0">
+        <div class="doc-row-title">${esc(d.extracted_supplier_name || "ספק")}</div>
+        <div class="doc-row-meta">
+          ${esc(DOC_TYPE_HE[d.doc_type] || "מסמך")} <span class="ltr">${esc(d.doc_number)}</span>
+          &middot; ${esc(d.doc_date)} &middot; ${d.line_count} פריטים
+        </div>
+      </div>
+      <div class="doc-row-status">${docStatusBadge(d)}</div>
+      <div class="doc-row-amount">${money(d.calculated_total)}</div>
+      <div>
+        <button class="btn btn-sm btn-fixed ${btnCls}" onclick="event.stopPropagation(); setView('review', '${d.id}')">${btnLabel}</button>
+      </div>
+    </div>
+  `;
+}
+
+function toggleHomeFilter(filter) {
+  state.homeFilter = state.homeFilter === filter ? "all" : filter;
+  render();
+}
+
+async function runDemoScan(scenarioId) {
+  setLoading(true, "קורא את התעודה...", "מזהה פריטים, כמויות ומחירים ומשווה להזמנה הפתוחה");
+  try {
+    await new Promise((r) => setTimeout(r, 480));
+    const res = await api("/api/documents/scan-demo", {
+      method: "POST",
+      body: JSON.stringify({ scenario_id: scenarioId }),
+    });
+    showToast("התעודה נקראה והותאמה להזמנה", "success");
+    setView("review", res.id);
+  } catch (err) {
+    showToast(err.message, "danger");
+  } finally {
+    setLoading(false);
+  }
+}
+
+// --- 2. GUIDED 3-STEP REVIEW & HAND-OFF ---
+
+async function renderReview(root, docId, seq) {
+  if (!docId) return setView("home");
+  const data = await api(`/api/documents/${docId}`);
+  if (seq !== state.renderSeq) return;
+
+  const doc = data.document;
+  const lines = data.lines;
+  const openOrders = data.open_order_lines;
+
+  const isStep3 = ["approved", "exported", "synced_to_nesher"].includes(doc.status);
+  const diff = Math.abs(Number(doc.extracted_total || 0) - Number(doc.calculated_total || 0));
+  const balanced = diff <= 0.5;
+
+  const exceptionLines = lines.filter((l) => !["matched", "non_inventory"].includes(l.match_status));
+  const cleanLines = lines.filter((l) => ["matched", "non_inventory"].includes(l.match_status));
+
+  const paperSrc = buildPaperSrc(doc);
+
+  const topBarHtml = `
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px">
+      <div style="display:flex;align-items:center;gap:12px">
+        <button class="btn btn-sm" onclick="setView('home')">${ICONS.arrowRight}<span>חזרה</span></button>
+        <span class="sup-monogram">${esc(supInitial(doc.extracted_supplier_name))}</span>
+        <div>
+          <div style="font-size:18px;font-weight:700;line-height:1.2">${esc(doc.extracted_supplier_name || "ספק")}</div>
+          <div style="font-size:13px;color:var(--ink-muted)">
+            ${esc(DOC_TYPE_HE[doc.doc_type] || "מסמך")} <span class="ltr">${esc(doc.doc_number)}</span> &middot; ${esc(doc.doc_date)}
+            ${doc.nesher_ref_id ? ` &middot; מזהה נשר: <strong class="ltr" style="color:var(--ink)">${esc(doc.nesher_ref_id)}</strong>` : ""}
+          </div>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <span id="saveIndicator" style="font-size:12px;color:var(--success);font-weight:600;opacity:0;transition:opacity 0.2s">נשמר</span>
+        ${
+          isStep3
+            ? `<button class="btn btn-sm" onclick="reopenDoc('${doc.id}')">${ICONS.edit}<span>ערוך מחדש</span></button>`
+            : ""
+        }
+        <button class="btn btn-sm" onclick="togglePaper()">${ICONS.file}<span>${state.showPaper ? "הסתר צילום דף" : "הצג צילום דף"}</span></button>
+      </div>
+    </div>
+  `;
+
+  const stepperHtml = `
+    <div class="stepper">
+      <div class="stepper-track">
+        <div class="step-node done"><span class="step-num">${ICONS.check}</span>צילום התעודה</div>
+        <span class="step-sep"></span>
+        <div class="step-node ${isStep3 ? "done" : "active"}">
+          <span class="step-num">${isStep3 ? ICONS.check : "2"}</span>בדיקה ואישור
+        </div>
+        <span class="step-sep"></span>
+        <div class="step-node ${isStep3 ? "active" : ""}">
+          <span class="step-num">3</span>העברה לנשר
+        </div>
+      </div>
+      <div>${docStatusBadge(doc, exceptionLines.length)}</div>
+    </div>
+  `;
+
+  const paperPanelHtml = state.showPaper
+    ? `
+      <aside class="paper-panel">
+        <div class="paper-head">
+          <span>מסמך מקורי${state.highlightLine ? ` · שורה ${String(state.highlightLine).padStart(2, "0")}` : ""}</span>
+          <div style="display:flex;gap:4px">
+            <button class="btn btn-sm" onclick="zoomPaper(-15)" title="הקטן">−</button>
+            <button class="btn btn-sm" onclick="zoomPaper(15)" title="הגדל">+</button>
+          </div>
+        </div>
+        <div class="paper-body">
+          <img id="paperImg" src="${esc(paperSrc)}" style="width:${state.zoomPct}%" alt="צילום המסמך המקורי" />
+        </div>
+      </aside>`
+    : "";
+
+  // --- STEP 3: UNIFIED 2-COLUMN HAND-OFF (Zero Broken Axis!) ---
+  if (isStep3 && !state.manualChecklist) {
+    root.innerHTML = `
+      ${topBarHtml}
+      ${stepperHtml}
+
+      <div class="workspace-grid ${state.showPaper ? "" : "no-paper"}">
+        <div>
+          <div class="card card-pad">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px">
+              <span class="badge badge-success">${ICONS.check}<span>אושר סופית</span></span>
+              <span class="num" style="font-size:13px;color:var(--ink-muted)">${lines.length} פריטים &middot; סה"כ <strong style="color:var(--ink)">${money(doc.calculated_total)}</strong></span>
+            </div>
+
+            <h2 style="margin:6px 0 4px;font-size:20px">התעודה מוכנה להעברה לנשר</h2>
+            <p style="margin:0;color:var(--ink-secondary);font-size:14px">
+              בחר איך להעביר את הנתונים המאושרים לתוכנת נשר:
+            </p>
+
+            <div class="handoff-grid">
+              <a class="handoff-option" href="/api/documents/${doc.id}/export.csv" onclick="setTimeout(()=>render(), 700)">
+                <span class="handoff-icon">${ICONS.download}</span>
+                <strong style="font-size:15px">הורד קובץ Excel לנשר</strong>
+                <span style="font-size:13px;color:var(--ink-muted)">קובץ עברי מסודר לפתיחה ב-Excel או ייבוא ישיר לנשר.</span>
+              </a>
+
+              <button class="handoff-option" onclick="openManualChecklist()">
+                <span class="handoff-icon">${ICONS.list}</span>
+                <strong style="font-size:15px">הזנה מהירה שורה-שורה</strong>
+                <span style="font-size:13px;color:var(--ink-muted)">רשימה נקייה עם כפתורי העתקה וסימון על כל פריט שהוזן.</span>
+              </button>
+            </div>
+
+            <div style="margin-top:20px;padding-top:16px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+              <div>
+                <div style="font-size:14px;font-weight:600">חיבור ישיר לנשר (גרסה הבאה)</div>
+                <div style="font-size:13px;color:var(--ink-muted)">לאחר פתיחת ממשק מול תבל תוכנה, השליחה תתבצע מכאן בלחיצה אחת.</div>
+              </div>
+              <button class="btn btn-accent btn-sm" onclick="syncV2Demo('${doc.id}')">${ICONS.send}<span>הדמיית שליחה ישירה</span></button>
+            </div>
+          </div>
+
+          <!-- Compact Receipt Summary -->
+          <div class="card">
+            <div class="card-header">
+              <h3 class="card-title">סיכום פריטים שאושרו</h3>
+              <span style="font-size:13px;color:var(--ink-muted)">סה"כ ${money(doc.calculated_total)}</span>
+            </div>
+            <div class="compact-head">
+              <span>#</span>
+              <span>פריט ומק"ט</span>
+              <span>כמות</span>
+              <span>קנייה</span>
+              <span>מכירה</span>
+              <span style="text-align:left">סה"כ</span>
+            </div>
+            ${lines
+              .map(
+                (ln) => `
+              <div class="compact-part" style="cursor:default" onmouseenter="highlightPaperLine('${doc.id}', ${ln.line_number})">
+                <span class="line-idx">${String(ln.line_number).padStart(2, "0")}</span>
+                <div style="min-width:0">
+                  <div class="compact-title">${esc(ln.description)}</div>
+                  <div class="sku-sub"><span class="ltr">${esc(ln.matched_internal_sku || ln.raw_sku)}</span></div>
+                </div>
+                <span class="num" style="font-weight:600">${ln.received_qty}</span>
+                <span>${money(ln.unit_purchase_price)}</span>
+                <span>${money(ln.approved_sale_price)}</span>
+                <span style="text-align:left;font-weight:600">${money(ln.line_total)}</span>
+              </div>`
+              )
+              .join("")}
+          </div>
+        </div>
+
+        ${paperPanelHtml}
+      </div>
+    `;
+    return;
+  }
+
+  // --- MANUAL CHECKLIST MODE ---
+  if (state.manualChecklist) {
+    const doneCount = lines.filter((l) => l.manual_entered_v1).length;
+    root.innerHTML = `
+      ${topBarHtml}
+      <div class="notice notice-warning">
+        <div>
+          <strong>הזנה מהירה לנשר (שורה אחרי שורה)</strong> — העתק את המק"ט או המחיר וסמן כל פריט שהזנת.
+        </div>
+        <div style="display:flex;align-items:center;gap:10px">
+          <span class="badge badge-neutral">הוזנו ${doneCount} מתוך ${lines.length}</span>
+          <button class="btn btn-sm" onclick="closeManualChecklist()">חזרה לאפשרויות</button>
+        </div>
+      </div>
+
+      <div class="workspace-grid ${state.showPaper ? "" : "no-paper"}">
+        <div>
+          ${lines
+            .map(
+              (ln) => `
+            <div class="part-card ${ln.manual_entered_v1 ? "is-done" : ""}" onmouseenter="highlightPaperLine('${doc.id}', ${ln.line_number})">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap">
+                <label style="display:flex;align-items:center;gap:12px;cursor:pointer;flex:1">
+                  <input type="checkbox" style="width:19px;height:19px;accent-color:var(--success-dot)" ${ln.manual_entered_v1 ? "checked" : ""} onchange="toggleCheck('${doc.id}', '${ln.id}', this.checked)" />
+                  <span class="line-idx">${String(ln.line_number).padStart(2, "0")}</span>
+                  <div>
+                    <div class="part-title">${esc(ln.description)}</div>
+                    <div class="part-sub">
+                      מק"ט: <strong class="ltr" style="color:var(--ink)">${esc(ln.matched_internal_sku || ln.raw_sku)}</strong>
+                      &middot; כמות: <strong class="num">${ln.received_qty}</strong>
+                      &middot; קנייה: <strong>${money(ln.unit_purchase_price)}</strong>
+                      &middot; מכירה: <strong>${money(ln.approved_sale_price)}</strong>
+                    </div>
+                  </div>
+                </label>
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                  <button class="btn btn-sm" onclick="copyVal('${esc(ln.matched_internal_sku || ln.raw_sku)}', 'מק״ט')">${ICONS.copy}<span>מק"ט</span></button>
+                  <button class="btn btn-sm" onclick="copyVal('${ln.unit_purchase_price}', 'מחיר קנייה')">${ICONS.copy}<span>קנייה</span></button>
+                  <button class="btn btn-sm" onclick="copyVal('${ln.approved_sale_price || 0}', 'מחיר מכירה')">${ICONS.copy}<span>מכירה</span></button>
+                </div>
+              </div>
+            </div>`
+            )
+            .join("")}
+        </div>
+        ${paperPanelHtml}
+      </div>
+    `;
+    return;
+  }
+
+  // --- STEP 2: PROGRESSIVE DISCLOSURE REVIEW ---
+  root.innerHTML = `
+    ${topBarHtml}
+    ${stepperHtml}
+
+    <div class="notice ${exceptionLines.length > 0 ? "notice-warning" : "notice-success"}">
+      <div style="display:flex;align-items:center;gap:8px">
+        ${exceptionLines.length > 0 ? ICONS.alert : ICONS.check}
+        <span>
+          ${
+            exceptionLines.length > 0
+              ? `נמצאו ${exceptionLines.length} ${exceptionLines.length === 1 ? "פריט שדורש" : "פריטים שדורשים"} את הבדיקה שלך. שאר הפריטים תואמים להזמנה.`
+              : `כל הפריטים תואמים להזמנה. אפשר לאשר ולהמשיך לנשר.`
+          }
+        </span>
+      </div>
+      <span class="badge ${balanced ? "badge-success" : "badge-danger"}">
+        ${balanced ? "סכום התעודה מאוזן" : `פער בסכום: ${moneyPlain(diff)}`}
+      </span>
+    </div>
+
+    <div class="workspace-grid ${state.showPaper ? "" : "no-paper"}">
+      <div>
+        ${
+          exceptionLines.length > 0
+            ? `
+          <div class="group-heading">
+            <span>דורשים בדיקה (${exceptionLines.length})</span>
+            <span style="font-weight:400;color:var(--ink-muted)">שינויים נשמרים אוטומטית</span>
+          </div>
+          ${exceptionLines.map((ln) => renderExpandedPartCard(doc, ln, openOrders, false)).join("")}
+        `
+            : ""
+        }
+
+        ${
+          cleanLines.length > 0
+            ? `
+          <div class="group-heading">
+            <span>תואמים להזמנה (${cleanLines.length})</span>
+            <span style="font-weight:400;color:var(--ink-muted)">לחץ על שורה כדי לערוך</span>
+          </div>
+          <div class="card">
+            <div class="compact-head">
+              <span>#</span>
+              <span>פריט ומק"ט</span>
+              <span>כמות</span>
+              <span>קנייה</span>
+              <span>מכירה</span>
+              <span></span>
+            </div>
+            ${cleanLines
+              .map((ln) =>
+                state.expandedLineIds.has(ln.id)
+                  ? `<div style="padding:12px;border-bottom:1px solid var(--border);background:var(--surface-subdued)">${renderExpandedPartCard(doc, ln, openOrders, true)}</div>`
+                  : renderCompactMatchedRow(doc, ln)
+              )
+              .join("")}
+          </div>
+        `
+            : ""
+        }
+
+        <!-- Sticky Bottom Approval Bar (Clean, Never Clips) -->
+        <div class="sticky-confirm">
+          <div class="totals-summary">
+            <div class="totals-main">סה"כ לתשלום: <span style="color:var(--accent)">${money(doc.calculated_total)}</span></div>
+            <div class="totals-sub">
+              לפני מע"מ ${money(doc.extracted_subtotal)} &middot; מע"מ (${doc.vat_rate}%) ${money(doc.extracted_vat)}
+            </div>
+          </div>
+          <button class="btn btn-primary btn-lg" onclick="approveDoc('${doc.id}')">
+            ${ICONS.check}
+            <span>אשר והמשך לנשר</span>
+          </button>
+        </div>
+
+        <details style="margin-top:16px;color:var(--ink-muted);font-size:13px">
+          <summary style="cursor:pointer;font-weight:500">היסטוריית פעולות במסמך (${data.audit_logs.length})</summary>
+          <div class="card card-pad" style="margin-top:8px">
+            ${data.audit_logs
+              .map(
+                (a) =>
+                  `<div style="padding:6px 0;border-bottom:1px solid var(--border)"><strong>${esc(a.user_name)}:</strong> ${esc(a.summary)}</div>`
+              )
+              .join("")}
+          </div>
+        </details>
+      </div>
+
+      ${paperPanelHtml}
+    </div>
+  `;
+}
+
+function renderCompactMatchedRow(doc, ln) {
+  const tag =
+    ln.match_status === "non_inventory"
+      ? `<span class="badge badge-neutral" style="margin-right:6px">שירות</span>`
+      : "";
+  return `
+    <div class="compact-part" onclick="toggleExpandLine('${ln.id}')" onmouseenter="highlightPaperLine('${doc.id}', ${ln.line_number})">
+      <span class="line-idx">${String(ln.line_number).padStart(2, "0")}</span>
+      <div style="min-width:0">
+        <div class="compact-title">${esc(ln.description)}${tag}</div>
+        <div class="sku-sub"><span class="ltr">${esc(ln.matched_internal_sku || ln.raw_sku)}${ln.matched_order_number ? ` · ${esc(ln.matched_order_number)}` : ""}</span></div>
+      </div>
+      <span class="num" style="font-weight:600">${ln.received_qty} יח׳</span>
+      <span>${money(ln.unit_purchase_price)}</span>
+      <span style="font-weight:600">${money(ln.approved_sale_price)}</span>
+      <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation(); toggleExpandLine('${ln.id}')">ערוך</button>
+    </div>
+  `;
+}
+
+function renderExpandedPartCard(doc, ln, openOrders, canCollapse) {
+  let cls = "";
+  let issueHtml = "";
+
+  if (ln.match_status === "price_mismatch") {
+    cls = "is-issue";
+    const diff = Number(ln.unit_purchase_price) - Number(ln.expected_purchase_price || 0);
+    const dir = diff > 0 ? `עלה ב-${moneyPlain(Math.abs(diff))}` : `ירד ב-${moneyPlain(Math.abs(diff))}`;
+    issueHtml = `
+      <div class="issue-bar danger">
+        <span>המחיר ${dir} לעומת ההזמנה (הזמנה: ${moneyPlain(ln.expected_purchase_price)}, תעודה: ${moneyPlain(ln.unit_purchase_price)})</span>
+        <button class="btn btn-sm" onclick="confirmLineOk('${doc.id}', '${ln.id}')">${ICONS.check}<span>אשר מחיר חדש</span></button>
+      </div>`;
+  } else if (ln.match_status === "partial_qty") {
+    cls = "is-warn";
+    issueHtml = `
+      <div class="issue-bar warning">
+        <span>אספקה חלקית: התקבלו ${ln.received_qty} מתוך ${ln.ordered_qty} שהוזמנו</span>
+        <button class="btn btn-sm" onclick="confirmLineOk('${doc.id}', '${ln.id}')">${ICONS.check}<span>אשר כמות</span></button>
+      </div>`;
+  } else if (ln.match_status === "qty_mismatch") {
+    cls = "is-issue";
+    issueHtml = `
+      <div class="issue-bar danger">
+        <span>הגיעה כמות גבוהה מההזמנה (${ln.received_qty} במקום ${ln.ordered_qty})</span>
+        <button class="btn btn-sm" onclick="confirmLineOk('${doc.id}', '${ln.id}')">${ICONS.check}<span>אשר כמות</span></button>
+      </div>`;
+  } else if (ln.match_status === "unmatched_sku") {
+    cls = "is-issue";
+    issueHtml = `
+      <div class="issue-bar danger" style="flex-direction:column;align-items:stretch">
+        <div>מק"ט ספק חדש (<span class="ltr">${esc(ln.raw_sku)}</span>) — שייך לפריט המתאים מההזמנה:</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <select class="select" style="flex:1;min-width:200px" id="pick-${ln.id}">
+            <option value="">בחר פריט מההזמנה הפתוחה...</option>
+            ${openOrders
+              .map(
+                (ol) =>
+                  `<option value="${esc(ol.internal_sku)}">${esc(ol.description)} (${esc(ol.internal_sku)})</option>`
+              )
+              .join("")}
+          </select>
+          <button class="btn btn-primary btn-sm" onclick="mapUnknownSku('${doc.id}', '${ln.id}')">שייך וזכור לפעם הבאה</button>
+        </div>
+      </div>`;
+  }
+
+  const skuEsc = esc(ln.matched_internal_sku || ln.raw_sku || "");
+
+  return `
+    <div class="part-card ${cls}" style="${canCollapse ? "margin-bottom:0" : ""}" onmouseenter="highlightPaperLine('${doc.id}', ${ln.line_number})">
+      <div class="part-head">
+        <div style="display:flex;align-items:flex-start;gap:10px">
+          <span class="line-idx">${String(ln.line_number).padStart(2, "0")}</span>
+          <div>
+            <div class="part-title">${esc(ln.description)}</div>
+            <div class="part-sub">
+              מק"ט: <strong class="ltr">${skuEsc}</strong>
+              ${ln.matched_order_number ? ` &middot; הזמנה <span class="ltr">${esc(ln.matched_order_number)}</span>` : ""}
+              ${ln.ocr_confidence < 0.85 ? ` &middot; <span style="color:var(--warning);font-weight:600">כדאי לוודא מול הצילום</span>` : ""}
+            </div>
+          </div>
+        </div>
+        ${
+          canCollapse
+            ? `<button class="btn btn-ghost btn-sm" onclick="toggleExpandLine('${ln.id}')">סגור</button>`
+            : ""
+        }
+      </div>
+
+      ${issueHtml}
+
+      <div class="fields-row">
+        <div class="field">
+          <label for="qty-${ln.id}">כמות שהגיעה</label>
+          <div class="input-adorn">
+            <input type="number" step="any" id="qty-${ln.id}" value="${ln.received_qty}" onchange="autoSavePart('${doc.id}', '${ln.id}', '${skuEsc}')" />
+            <span class="input-unit">יח׳</span>
+          </div>
+        </div>
+        <div class="field">
+          <label for="buy-${ln.id}">מחיר קנייה</label>
+          <div class="input-adorn">
+            <input type="number" step="0.01" id="buy-${ln.id}" value="${ln.unit_purchase_price}" onchange="autoSavePart('${doc.id}', '${ln.id}', '${skuEsc}')" />
+            <span class="input-unit">₪</span>
+          </div>
+        </div>
+        <div class="field">
+          <label for="sale-${ln.id}">מחיר מכירה ללקוח</label>
+          <div class="input-adorn">
+            <input type="number" step="0.01" id="sale-${ln.id}" value="${ln.approved_sale_price ?? ln.suggested_sale_price ?? 0}" onchange="autoSavePart('${doc.id}', '${ln.id}', '${skuEsc}')" />
+            <span class="input-unit">₪</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function buildPaperSrc(doc) {
+  const base = doc.preview_image_url || "";
+  if (base.endsWith("/preview.svg") && state.highlightLine) {
+    return `${base}?highlight=${state.highlightLine}`;
+  }
+  return base;
+}
+
+function highlightPaperLine(docId, lineNo) {
+  if (!state.showPaper || state.highlightLine === lineNo) return;
+  state.highlightLine = lineNo;
+  const img = document.getElementById("paperImg");
+  if (img && img.src.includes("/preview.svg")) {
+    img.src = `/api/documents/${docId}/preview.svg?highlight=${lineNo}`;
+  }
+  const head = document.querySelector(".paper-head span");
+  if (head) head.textContent = `מסמך מקורי · שורה ${String(lineNo).padStart(2, "0")}`;
+}
+
+function toggleExpandLine(lineId) {
+  if (state.expandedLineIds.has(lineId)) state.expandedLineIds.delete(lineId);
+  else state.expandedLineIds.add(lineId);
+  render();
+}
+
+function togglePaper() {
+  state.showPaper = !state.showPaper;
+  render();
+}
+
+function zoomPaper(delta) {
+  state.zoomPct = Math.max(70, Math.min(200, state.zoomPct + delta));
+  const img = document.getElementById("paperImg");
+  if (img) img.style.width = `${state.zoomPct}%`;
+}
+
+function openManualChecklist() {
+  state.manualChecklist = true;
+  render();
+}
+
+function closeManualChecklist() {
+  state.manualChecklist = false;
+  render();
+}
+
+async function autoSavePart(docId, lineId, sku) {
+  try {
+    await api(`/api/documents/${docId}/lines/${lineId}`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        matched_internal_sku: sku,
+        received_qty: Number(document.getElementById(`qty-${lineId}`).value || 0),
+        unit_purchase_price: Number(document.getElementById(`buy-${lineId}`).value || 0),
+        approved_sale_price: Number(document.getElementById(`sale-${lineId}`).value || 0),
+      }),
+    });
+    const ind = document.getElementById("saveIndicator");
+    if (ind) {
+      ind.style.opacity = "1";
+      setTimeout(() => {
+        if (ind) ind.style.opacity = "0";
+      }, 1500);
+    }
+    await render();
+  } catch (err) {
+    showToast(err.message, "danger");
+  }
+}
+
+async function confirmLineOk(docId, lineId) {
+  try {
+    await api(`/api/documents/${docId}/lines/${lineId}`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        received_qty: Number(document.getElementById(`qty-${lineId}`).value || 0),
+        unit_purchase_price: Number(document.getElementById(`buy-${lineId}`).value || 0),
+        approved_sale_price: Number(document.getElementById(`sale-${lineId}`).value || 0),
+        match_status: "matched",
+      }),
+    });
+    showToast("הפריט אושר", "success");
+    render();
+  } catch (err) {
+    showToast(err.message, "danger");
+  }
+}
+
+async function mapUnknownSku(docId, lineId) {
+  const picked = document.getElementById(`pick-${lineId}`)?.value;
+  if (!picked) {
+    showToast("בחר קודם פריט מהרשימה", "danger");
+    return;
+  }
+  try {
+    await api(`/api/documents/${docId}/lines/${lineId}`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        matched_internal_sku: picked,
+        received_qty: Number(document.getElementById(`qty-${lineId}`).value || 0),
+        unit_purchase_price: Number(document.getElementById(`buy-${lineId}`).value || 0),
+        approved_sale_price: Number(document.getElementById(`sale-${lineId}`).value || 0),
+        save_sku_mapping: true,
+      }),
+    });
+    showToast("המק\"ט שויך ונשמר אוטומטית לפעם הבאה", "success");
+    render();
+  } catch (err) {
+    showToast(err.message, "danger");
+  }
+}
+
+async function toggleCheck(docId, lineId, checked) {
+  await api(`/api/documents/${docId}/lines/${lineId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ manual_entered_v1: checked }),
+  });
+  render();
+}
+
+async function approveDoc(docId) {
+  try {
+    await api(`/api/documents/${docId}/approve`, { method: "POST" });
+    showToast("התעודה אושרה ומוכנה לנשר", "success");
+    render();
+  } catch (err) {
+    showToast(err.message, "danger");
+  }
+}
+
+async function reopenDoc(docId) {
+  try {
+    await api(`/api/documents/${docId}/reopen`, { method: "POST" });
+    state.manualChecklist = false;
+    showToast("התעודה נפתחה מחדש לעריכה");
+    render();
+  } catch (err) {
+    showToast(err.message, "danger");
+  }
+}
+
+async function syncV2Demo(docId) {
+  setLoading(true, "שולח ישירות לנשר...", "מדמה שליחה לממשק נשר וקבלת אישור קליטה");
+  try {
+    await new Promise((r) => setTimeout(r, 600));
+    const res = await api(`/api/documents/${docId}/sync-v2-demo`, { method: "POST" });
+    showToast(`נקלט בנשר בהצלחה (מזהה ${res.nesher_ref_id})`, "success");
+    render();
+  } catch (err) {
+    showToast(err.message, "danger");
+  } finally {
+    setLoading(false);
+  }
+}
+
+// --- 3. ORDERS (SWISS-GRID ALIGNED) ---
+
+async function renderOrders(root, seq) {
+  const data = await api("/api/orders");
+  if (seq !== state.renderSeq) return;
+
+  root.innerHTML = `
+    <div class="card card-pad" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
+      <div>
+        <h2 style="margin:0 0 3px;font-size:18px">הזמנות פתוחות מנשר</h2>
+        <div style="font-size:14px;color:var(--ink-muted)">כל תעודה שמצולמת מושווית אוטומטית מול ההזמנות הפתוחות כאן.</div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <a class="btn btn-sm" href="/api/orders/sample.csv">${ICONS.download}<span>תבנית דוגמה</span></a>
+        <label class="btn btn-primary btn-sm">
+          ${ICONS.upload}<span>העלה קובץ הזמנות</span>
+          <input type="file" id="ordersCsvInput" accept=".csv,text/csv" style="display:none" />
+        </label>
+      </div>
+    </div>
+
+    ${data.orders
+      .map(
+        (o) => `
+      <div class="card">
+        <div class="card-header">
+          <div style="display:flex;align-items:center;gap:10px">
+            <span class="sup-monogram">${esc(supInitial(o.supplier_name))}</span>
+            <div>
+              <strong>${esc(o.supplier_name || "ספק")}</strong>
+              <span class="badge badge-neutral ltr" style="margin-right:8px">${esc(o.order_number)}</span>
+            </div>
+          </div>
+          <span style="font-size:13px;color:var(--ink-muted)">${esc(o.order_date || "")}</span>
+        </div>
+        <div class="order-head">
+          <span>פריט ומק"ט</span>
+          <span style="text-align:left">כמות</span>
+          <span style="text-align:left">מחיר קנייה</span>
+          <span style="text-align:left">מחיר מכירה</span>
+        </div>
+        <div>
+          ${o.lines
+            .map(
+              (l) => `
+            <div class="order-line-row">
+              <div>
+                <div style="font-weight:600">${esc(l.description)}</div>
+                <div class="sku-sub"><span class="ltr">${esc(l.internal_sku)}</span></div>
+              </div>
+              <div class="num" style="text-align:left;font-weight:600">${l.ordered_qty} יח׳</div>
+              <div style="text-align:left">${money(l.expected_purchase_price)}</div>
+              <div style="text-align:left;font-weight:600">${money(l.catalog_sale_price)}</div>
+            </div>`
+            )
+            .join("")}
+        </div>
+      </div>`
+      )
+      .join("")}
+  `;
+
+  document.getElementById("ordersCsvInput").addEventListener("change", (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const b64 = String(reader.result).split(",")[1];
+      try {
+        const res = await api("/api/orders/import-csv", {
+          method: "POST",
+          body: JSON.stringify({ csv_base64: b64 }),
+        });
+        showToast(`יובאו ${res.orders_created} הזמנות חדשות`, "success");
+        render();
+      } catch (err) {
+        showToast(err.message, "danger");
+      }
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+// --- 4. ARCHIVE ---
+
+async function renderArchive(root, seq) {
+  root.innerHTML = `
+    <div class="card card-pad">
+      <h2 style="margin:0 0 12px;font-size:18px">ארכיון תעודות</h2>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <input class="input" id="archQ" style="flex:1;min-width:220px" placeholder="חפש לפי ספק, מק״ט, מספר הזמנה או מספר תעודה..." />
+        <button class="btn btn-primary" id="archGo">${ICONS.search}<span>חפש</span></button>
+      </div>
+    </div>
+    <div id="archCard" class="card"></div>
+  `;
+
+  const load = async () => {
+    const q = document.getElementById("archQ").value.trim();
+    const data = await api(`/api/documents?q=${encodeURIComponent(q)}`);
+    if (seq !== state.renderSeq) return;
+    const box = document.getElementById("archCard");
+    if (data.documents.length === 0) {
+      box.innerHTML = `<div class="card-pad" style="text-align:center;color:var(--ink-muted)">לא נמצאו תעודות תואמות</div>`;
+      return;
+    }
+    box.innerHTML = `
+      <div class="doc-table-head">
+        <span></span>
+        <span>ספק ומסמך</span>
+        <span>סטטוס</span>
+        <span style="text-align:left">סה"כ</span>
+        <span></span>
+      </div>
+      <div>${data.documents.map((d) => renderDocRow(d)).join("")}</div>
+    `;
+  };
+
+  document.getElementById("archGo").addEventListener("click", load);
+  document.getElementById("archQ").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") load();
+  });
+  await load();
+}
+
+// --- 5. SETTINGS ---
+
+async function renderSettings(root, seq) {
+  const data = await api("/api/settings");
+  if (seq !== state.renderSeq) return;
+
+  root.innerHTML = `
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">כללי תמחור מכירה</h2>
+          <div style="font-size:13px;color:var(--ink-muted)">המערכת מציעה מחיר מכירה אוטומטי לפי הכללים האלה (ניתן לשינוי ידני בכל תעודה).</div>
+        </div>
+      </div>
+      <div>
+        ${data.pricing_rules
+          .map(
+            (r) => `
+          <div class="settings-row">
+            <div><strong>${esc(r.supplier_name || "כל הספקים (ברירת מחדל)")}</strong></div>
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+              <label style="font-size:13px;color:var(--ink-secondary)">רווח % <input class="input" style="width:74px;padding:5px 8px;text-align:right" type="number" id="mk-${r.id}" value="${r.markup_pct}" /></label>
+              <label style="font-size:13px;color:var(--ink-secondary)">עיגול ₪ <input class="input" style="width:66px;padding:5px 8px;text-align:right" type="number" id="rd-${r.id}" value="${r.rounding_step}" /></label>
+              <label style="font-size:13px;display:inline-flex;align-items:center;gap:5px"><input type="checkbox" id="pc-${r.id}" ${r.preserve_catalog_price ? "checked" : ""} /> שמור מחיר נשר</label>
+              <button class="btn btn-primary btn-sm" onclick="saveRule('${r.id}')">שמור</button>
+            </div>
+          </div>`
+          )
+          .join("")}
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">מק"טים שהמערכת למדה</h2>
+          <div style="font-size:13px;color:var(--ink-muted)">מיפויים שנשמרו אוטומטית בין מק"ט ספק למק"ט פנימי בנשר.</div>
+        </div>
+      </div>
+      <div>
+        ${data.sku_mappings
+          .map(
+            (m) => `
+          <div class="settings-row">
+            <div>
+              <strong>${esc(m.supplier_name)}</strong>
+              <div style="font-size:13px;color:var(--ink-muted)">
+                <span class="ltr">${esc(m.supplier_sku_raw)}</span> ← <strong class="ltr" style="color:var(--ink)">${esc(m.internal_sku)}</strong>
+              </div>
+            </div>
+            <button class="btn btn-sm" onclick="delMap('${m.id}')">הסר</button>
+          </div>`
+          )
+          .join("")}
+      </div>
+    </div>
+
+    <div class="card card-pad" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+      <div>
+        <div style="font-weight:600;font-size:14px">איפוס נתוני הדגמה לפגישה עם לקוח</div>
+        <div style="font-size:13px;color:var(--ink-muted)">מחזיר את המערכת ל-3 תעודות הדגמה נקיות (כולל תעודת החריגות של מטרו מוטור).</div>
+      </div>
+      <button class="btn btn-sm" onclick="resetDemoData()">${ICONS.refresh}<span>אפס נתוני הדגמה</span></button>
+    </div>
+  `;
+}
+
+async function saveRule(id) {
+  await api("/api/pricing-rules", {
+    method: "POST",
+    body: JSON.stringify({
+      id,
+      markup_pct: Number(document.getElementById(`mk-${id}`).value),
+      rounding_step: Number(document.getElementById(`rd-${id}`).value),
+      preserve_catalog_price: document.getElementById(`pc-${id}`).checked,
+    }),
+  });
+  showToast("הכלל נשמר", "success");
+}
+
+async function delMap(id) {
+  await fetch(`/api/sku-mappings/${id}`, { method: "DELETE" });
+  showToast("המיפוי הוסר", "success");
+  render();
+}
+
+async function resetDemoData() {
+  await api("/api/demo/reset", { method: "POST" });
+  state.homeFilter = "all";
+  showToast("נתוני ההדגמה אופסו בהצלחה", "success");
+  setView("home");
+}
+
+// --- Global File Upload ---
+
+function processUploadedFile(file) {
+  const reader = new FileReader();
+  reader.onload = async () => {
+    setLoading(true, "קורא את הצילום...", "מזהה פריטים ומחירים מהדף");
+    try {
+      const res = await api("/api/documents/upload", {
+        method: "POST",
+        body: JSON.stringify({
+          filename: file.name,
+          mime_type: file.type || "image/jpeg",
+          data_url: reader.result,
+        }),
+      });
+      showToast("התעודה נקראה בהצלחה", "success");
+      setView("review", res.id);
+    } catch (err) {
+      showToast(err.message, "danger");
+    } finally {
+      setLoading(false);
+    }
+  };
+  reader.readAsDataURL(file);
+}
+
+document.getElementById("globalFileInput").addEventListener("change", (e) => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (file) processUploadedFile(file);
+});
+
+// Keyboard shortcut: Esc returns from review to home
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && state.view === "review") {
+    if (state.manualChecklist) closeManualChecklist();
+    else setView("home");
+  }
+});
+
+// --- Boot ---
+
+document.querySelectorAll(".nav-tab").forEach((b) => {
+  b.addEventListener("click", () => setView(b.dataset.view));
+});
+
+setView("home");
