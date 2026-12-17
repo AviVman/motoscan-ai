@@ -9,6 +9,37 @@ DB_PATH = os.environ.get("DB_PATH", os.path.join(os.path.dirname(__file__), "mot
 DEFAULT_TENANT_ID = "00000000-0000-0000-0000-000000000001"
 DEFAULT_USER_ID = "00000000-0000-0000-0000-000000000010"
 
+ROLE_DEFAULT_PERMISSIONS: dict[str, dict[str, bool]] = {
+    "admin": {
+        "can_scan": True,
+        "can_edit_lines": True,
+        "can_approve": True,
+        "can_export_nesher": True,
+        "can_edit_pricing": True,
+        "can_manage_users": True,
+    },
+    "staff": {
+        "can_scan": True,
+        "can_edit_lines": True,
+        "can_approve": False,
+        "can_export_nesher": False,
+        "can_edit_pricing": False,
+        "can_manage_users": False,
+    },
+    "viewer": {
+        "can_scan": False,
+        "can_edit_lines": False,
+        "can_approve": False,
+        "can_export_nesher": True,
+        "can_edit_pricing": False,
+        "can_manage_users": False,
+    },
+}
+
+
+def default_permissions_for_role(role: str) -> dict[str, bool]:
+    return dict(ROLE_DEFAULT_PERMISSIONS.get(role, ROLE_DEFAULT_PERMISSIONS["staff"]))
+
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -47,6 +78,8 @@ def init_db() -> None:
             full_name TEXT NOT NULL,
             email TEXT NOT NULL,
             role TEXT NOT NULL DEFAULT 'admin',
+            permissions_json TEXT NOT NULL DEFAULT '{}',
+            is_active INTEGER NOT NULL DEFAULT 1,
             created_at TEXT NOT NULL
         );
 
@@ -186,6 +219,19 @@ def init_db() -> None:
     )
 
     conn.commit()
+    # Safe migration for existing SQLite databases created before permissions_json
+    user_cols = {r["name"] for r in cur.execute("PRAGMA table_info(users)").fetchall()}
+    if "permissions_json" not in user_cols:
+        cur.execute("ALTER TABLE users ADD COLUMN permissions_json TEXT NOT NULL DEFAULT '{}'")
+    if "is_active" not in user_cols:
+        cur.execute("ALTER TABLE users ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1")
+    for u in cur.execute("SELECT id, role, permissions_json FROM users").fetchall():
+        if not u["permissions_json"] or u["permissions_json"] == "{}":
+            cur.execute(
+                "UPDATE users SET permissions_json=? WHERE id=?",
+                (json.dumps(default_permissions_for_role(u["role"])), u["id"]),
+            )
+    conn.commit()
     seed_demo_data(conn)
     conn.close()
 
@@ -206,9 +252,40 @@ def seed_demo_data(conn: sqlite3.Connection) -> None:
         "INSERT INTO tenants (id, name, business_id, default_vat_pct, created_at) VALUES (?, ?, ?, ?, ?)",
         (DEFAULT_TENANT_ID, "מוסך דרום אופנועים בע\"מ", "514892310", 18.0, ts),
     )
-    cur.execute(
-        "INSERT INTO users (id, tenant_id, full_name, email, role, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-        (DEFAULT_USER_ID, DEFAULT_TENANT_ID, "אבי כהן (מנהל מוסך)", "avi@darom-moto.co.il", "admin", ts),
+    cur.executemany(
+        "INSERT INTO users (id, tenant_id, full_name, email, role, permissions_json, is_active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+            (
+                DEFAULT_USER_ID,
+                DEFAULT_TENANT_ID,
+                "אבי כהן (מנהל מוסך)",
+                "avi@darom-moto.co.il",
+                "admin",
+                json.dumps(default_permissions_for_role("admin")),
+                1,
+                ts,
+            ),
+            (
+                "user-staff-001",
+                DEFAULT_TENANT_ID,
+                "דני לוי (מחסנאי)",
+                "dani@darom-moto.co.il",
+                "staff",
+                json.dumps(default_permissions_for_role("staff")),
+                1,
+                ts,
+            ),
+            (
+                "user-viewer-001",
+                DEFAULT_TENANT_ID,
+                "מיכל שרון (הנהלת חשבונות)",
+                "michal@darom-moto.co.il",
+                "viewer",
+                json.dumps(default_permissions_for_role("viewer")),
+                1,
+                ts,
+            ),
+        ],
     )
 
     # Suppliers

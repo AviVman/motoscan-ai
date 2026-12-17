@@ -11,9 +11,45 @@ const state = {
   highlightLine: null,
   zoomPct: 100,
   dashboard: null,
-  ordersImportDraft: null, // { filename, file_base64, headers, mapping, preview_rows, total_rows }
+  ordersImportDraft: null,
+  currentUserId: localStorage.getItem("motoscan_user_id") || "00000000-0000-0000-0000-000000000010",
+  currentUser: null,
+  users: [],
   renderSeq: 0,
 };
+
+const ROLE_LABELS = {
+  admin: "מנהל מוסך",
+  staff: "מחסנאי",
+  viewer: "הנהלת חשבונות (צפייה)",
+};
+
+const PERM_LABELS = [
+  ["can_scan", "צילום והעלאת תעודות"],
+  ["can_edit_lines", "עריכת כמויות ומק\"טים"],
+  ["can_approve", "אישור סופי של תעודה"],
+  ["can_export_nesher", "קבצי נשר (ייבוא/ייצוא)"],
+  ["can_edit_pricing", "שינוי כללי תמחור"],
+  ["can_manage_users", "ניהול עובדים והרשאות"],
+];
+
+function hasPerm(key) {
+  return Boolean(state.currentUser?.permissions?.[key]);
+}
+
+function syncUserSwitcher(currentUser, users) {
+  if (currentUser) state.currentUser = currentUser;
+  if (Array.isArray(users) && users.length) state.users = users;
+  const sel = document.getElementById("userSwitcher");
+  if (!sel || !state.users.length) return;
+  const activeUsers = state.users.filter((u) => u.is_active);
+  sel.innerHTML = activeUsers
+    .map(
+      (u) =>
+        `<option value="${esc(u.id)}" ${u.id === state.currentUser?.id ? "selected" : ""}>${esc(u.full_name)}</option>`
+    )
+    .join("");
+}
 
 const DOC_TYPE_HE = {
   delivery_note: "תעודת משלוח",
@@ -42,7 +78,11 @@ const ICONS = {
 
 async function api(path, options = {}) {
   const res = await fetch(path, {
-    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+    headers: {
+      "Content-Type": "application/json",
+      "X-User-Id": state.currentUserId,
+      ...(options.headers || {}),
+    },
     ...options,
   });
   if (!res.ok) {
@@ -168,6 +208,7 @@ async function renderHome(root, seq) {
   if (seq !== state.renderSeq) return;
 
   state.dashboard = data;
+  syncUserSwitcher(data.current_user, data.users);
   document.getElementById("navGarageName").textContent = data.tenant.name;
   const st = data.stats;
 
@@ -210,16 +251,18 @@ async function renderHome(root, seq) {
         </div>
         <div class="scan-hero-cta">
           <div class="cta-row">
-            <button class="btn btn-primary btn-lg" onclick="openCameraPicker()">
-              ${ICONS.camera}
-              <span>צלם או העלה תעודה</span>
-            </button>
-            <button class="btn btn-lg" onclick="setView('orders')">
-              ${ICONS.upload}
-              <span>קובץ הזמנות מנשר</span>
-            </button>
+            ${
+              hasPerm("can_scan")
+                ? `<button class="btn btn-primary btn-lg" onclick="openCameraPicker()">${ICONS.camera}<span>צלם או העלה תעודה</span></button>`
+                : `<span class="badge badge-neutral">מצב צפייה בלבד (ללא הרשאת צילום)</span>`
+            }
+            ${
+              hasPerm("can_export_nesher")
+                ? `<button class="btn btn-lg" onclick="setView('orders')">${ICONS.upload}<span>קובץ הזמנות מנשר</span></button>`
+                : ""
+            }
           </div>
-          <span class="drop-hint">אפשר גם לגרור צילום תעודה / PDF ישירות לכאן</span>
+          ${hasPerm("can_scan") ? `<span class="drop-hint">אפשר גם לגרור צילום תעודה / PDF ישירות לכאן</span>` : ""}
         </div>
       </div>
 
@@ -627,7 +670,7 @@ async function renderReview(root, docId, seq) {
             : ""
         }
 
-        <!-- Sticky Bottom Approval Bar (Clean, Never Clips) -->
+        <!-- Sticky Bottom Approval Bar (Enforces can_approve permission!) -->
         <div class="sticky-confirm">
           <div class="totals-summary">
             <div class="totals-main">סה"כ לתשלום: <span style="color:var(--accent)">${money(doc.calculated_total)}</span></div>
@@ -635,10 +678,11 @@ async function renderReview(root, docId, seq) {
               לפני מע"מ ${money(doc.extracted_subtotal)} &middot; מע"מ (${doc.vat_rate}%) ${money(doc.extracted_vat)}
             </div>
           </div>
-          <button class="btn btn-primary btn-lg" onclick="approveDoc('${doc.id}')">
-            ${ICONS.check}
-            <span>אשר והמשך לנשר</span>
-          </button>
+          ${
+            hasPerm("can_approve")
+              ? `<button class="btn btn-primary btn-lg" onclick="approveDoc('${doc.id}')">${ICONS.check}<span>אשר והמשך לנשר</span></button>`
+              : `<span class="badge badge-warning">נדרשת הרשאת מנהל לאישור סופי</span>`
+          }
         </div>
 
         <details style="margin-top:16px;color:var(--ink-muted);font-size:13px">
@@ -1189,19 +1233,115 @@ async function renderArchive(root, seq) {
   await load();
 }
 
-// --- 5. SETTINGS ---
+// --- 5. SETTINGS & PERMISSIONS ---
 
 async function renderSettings(root, seq) {
   const data = await api("/api/settings");
   if (seq !== state.renderSeq) return;
+  syncUserSwitcher(data.current_user, data.users);
+
+  const canManageUsers = hasPerm("can_manage_users");
+  const canEditPricing = hasPerm("can_edit_pricing");
 
   root.innerHTML = `
+    <!-- Users & Granular Permissions -->
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">עובדים והרשאות במוסך</h2>
+          <div style="font-size:13px;color:var(--ink-muted)">
+            קבע לכל עובד בדיוק מה מותר לו לעשות במערכת. אפשר להחליף משתמש פעיל בסרגל העליון כדי לבדוק את ההרשאות בפועל.
+          </div>
+        </div>
+        ${!canManageUsers ? `<span class="badge badge-warning">צפייה בלבד – ניהול הרשאות פתוח למנהל בלבד</span>` : ""}
+      </div>
+
+      ${
+        canManageUsers
+          ? `
+        <div class="add-user-row">
+          <div class="field">
+            <label for="newUserName">שם עובד</label>
+            <input class="input" id="newUserName" placeholder="למשל: יוסי מזרחי" />
+          </div>
+          <div class="field">
+            <label for="newUserEmail">אימייל או טלפון</label>
+            <input class="input" id="newUserEmail" placeholder="yossi@garage.co.il" />
+          </div>
+          <div class="field">
+            <label for="newUserRole">תפקיד התחלתי</label>
+            <select class="select" id="newUserRole">
+              <option value="staff">מחסנאי</option>
+              <option value="viewer">הנהלת חשבונות (צפייה)</option>
+              <option value="admin">מנהל מוסך</option>
+            </select>
+          </div>
+          <button class="btn btn-primary" onclick="createUser()">הוסף עובד</button>
+        </div>`
+          : ""
+      }
+
+      <div>
+        ${data.users
+          .map((u) => {
+            const isPrimaryAdmin = u.id === "00000000-0000-0000-0000-000000000010";
+            return `
+          <div class="user-perm-card">
+            <div class="user-perm-head">
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                <span class="sup-monogram">${esc(supInitial(u.full_name))}</span>
+                <div>
+                  <strong>${esc(u.full_name)}</strong>
+                  <div style="font-size:12px;color:var(--ink-muted)">${esc(u.email)}</div>
+                </div>
+                <span class="badge ${u.role === "admin" ? "badge-accent" : u.role === "staff" ? "badge-neutral" : "badge-warning"}">${esc(ROLE_LABELS[u.role] || u.role)}</span>
+                ${!u.is_active ? `<span class="badge badge-danger">מושבת</span>` : ""}
+              </div>
+
+              ${
+                canManageUsers && !isPrimaryAdmin
+                  ? `
+                <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+                  <select class="select" style="width:auto;padding:5px 8px;font-size:13px" onchange="changeUserRole('${u.id}', this.value)">
+                    <option value="admin" ${u.role === "admin" ? "selected" : ""}>מנהל מוסך</option>
+                    <option value="staff" ${u.role === "staff" ? "selected" : ""}>מחסנאי</option>
+                    <option value="viewer" ${u.role === "viewer" ? "selected" : ""}>הנהלת חשבונות</option>
+                  </select>
+                  <button class="btn btn-sm" onclick="toggleUserActive('${u.id}', ${u.is_active ? "false" : "true"})">
+                    ${u.is_active ? "השבת" : "הפעל"}
+                  </button>
+                  <button class="btn btn-ghost btn-sm" onclick="deleteUser('${u.id}')">מחק</button>
+                </div>`
+                  : isPrimaryAdmin
+                  ? `<span style="font-size:12px;color:var(--ink-muted)">מנהל ראשי</span>`
+                  : ""
+              }
+            </div>
+
+            <div class="perm-grid">
+              ${PERM_LABELS.map(([pkey, plabel]) => {
+                const checked = Boolean(u.permissions?.[pkey]);
+                const disabled = !canManageUsers || (isPrimaryAdmin && pkey === "can_manage_users");
+                return `
+                  <label class="perm-toggle" style="${disabled ? "opacity:0.7;cursor:default" : ""}">
+                    <input type="checkbox" ${checked ? "checked" : ""} ${disabled ? "disabled" : ""} onchange="toggleUserPerm('${u.id}', '${pkey}', this.checked)" />
+                    <span>${plabel}</span>
+                  </label>`;
+              }).join("")}
+            </div>
+          </div>`;
+          })
+          .join("")}
+      </div>
+    </div>
+
     <div class="card">
       <div class="card-header">
         <div>
           <h2 class="card-title">כללי תמחור מכירה</h2>
           <div style="font-size:13px;color:var(--ink-muted)">המערכת מציעה מחיר מכירה אוטומטי לפי הכללים האלה (ניתן לשינוי ידני בכל תעודה).</div>
         </div>
+        ${!canEditPricing ? `<span class="badge badge-warning">צפייה בלבד</span>` : ""}
       </div>
       <div>
         ${data.pricing_rules
@@ -1210,10 +1350,10 @@ async function renderSettings(root, seq) {
           <div class="settings-row">
             <div><strong>${esc(r.supplier_name || "כל הספקים (ברירת מחדל)")}</strong></div>
             <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-              <label style="font-size:13px;color:var(--ink-secondary)">רווח % <input class="input" style="width:74px;padding:5px 8px;text-align:right" type="number" id="mk-${r.id}" value="${r.markup_pct}" /></label>
-              <label style="font-size:13px;color:var(--ink-secondary)">עיגול ₪ <input class="input" style="width:66px;padding:5px 8px;text-align:right" type="number" id="rd-${r.id}" value="${r.rounding_step}" /></label>
-              <label style="font-size:13px;display:inline-flex;align-items:center;gap:5px"><input type="checkbox" id="pc-${r.id}" ${r.preserve_catalog_price ? "checked" : ""} /> שמור מחיר נשר</label>
-              <button class="btn btn-primary btn-sm" onclick="saveRule('${r.id}')">שמור</button>
+              <label style="font-size:13px;color:var(--ink-secondary)">רווח % <input class="input" style="width:74px;padding:5px 8px;text-align:right" type="number" id="mk-${r.id}" value="${r.markup_pct}" ${!canEditPricing ? "disabled" : ""} /></label>
+              <label style="font-size:13px;color:var(--ink-secondary)">עיגול ₪ <input class="input" style="width:66px;padding:5px 8px;text-align:right" type="number" id="rd-${r.id}" value="${r.rounding_step}" ${!canEditPricing ? "disabled" : ""} /></label>
+              <label style="font-size:13px;display:inline-flex;align-items:center;gap:5px"><input type="checkbox" id="pc-${r.id}" ${r.preserve_catalog_price ? "checked" : ""} ${!canEditPricing ? "disabled" : ""} /> שמור מחיר נשר</label>
+              ${canEditPricing ? `<button class="btn btn-primary btn-sm" onclick="saveRule('${r.id}')">שמור</button>` : ""}
             </div>
           </div>`
           )
@@ -1239,7 +1379,7 @@ async function renderSettings(root, seq) {
                 <span class="ltr">${esc(m.supplier_sku_raw)}</span> ← <strong class="ltr" style="color:var(--ink)">${esc(m.internal_sku)}</strong>
               </div>
             </div>
-            <button class="btn btn-sm" onclick="delMap('${m.id}')">הסר</button>
+            ${hasPerm("can_edit_lines") ? `<button class="btn btn-sm" onclick="delMap('${m.id}')">הסר</button>` : ""}
           </div>`
           )
           .join("")}
@@ -1249,11 +1389,65 @@ async function renderSettings(root, seq) {
     <div class="card card-pad" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
       <div>
         <div style="font-weight:600;font-size:14px">איפוס נתוני הדגמה לפגישה עם לקוח</div>
-        <div style="font-size:13px;color:var(--ink-muted)">מחזיר את המערכת ל-3 תעודות הדגמה נקיות (כולל תעודת החריגות של מטרו מוטור).</div>
+        <div style="font-size:13px;color:var(--ink-muted)">מחזיר את המערכת ל-3 תעודות הדגמה נקיות ו-3 משתמשי ברירת מחדל.</div>
       </div>
       <button class="btn btn-sm" onclick="resetDemoData()">${ICONS.refresh}<span>אפס נתוני הדגמה</span></button>
     </div>
   `;
+}
+
+async function createUser() {
+  const full_name = document.getElementById("newUserName")?.value?.trim();
+  const email = document.getElementById("newUserEmail")?.value?.trim();
+  const role = document.getElementById("newUserRole")?.value || "staff";
+  if (!full_name) return showToast("יש להזין שם עובד", "danger");
+  try {
+    await api("/api/users", { method: "POST", body: JSON.stringify({ full_name, email, role }) });
+    showToast(`נוסף עובד חדש: ${full_name}`, "success");
+    render();
+  } catch (err) {
+    showToast(err.message, "danger");
+  }
+}
+
+async function changeUserRole(uid, role) {
+  try {
+    await api(`/api/users/${uid}`, { method: "PATCH", body: JSON.stringify({ role }) });
+    showToast("תפקיד והרשאות ברירת המחדל עודכנו", "success");
+    render();
+  } catch (err) {
+    showToast(err.message, "danger");
+  }
+}
+
+async function toggleUserPerm(uid, permKey, value) {
+  try {
+    await api(`/api/users/${uid}`, { method: "PATCH", body: JSON.stringify({ permissions: { [permKey]: value } }) });
+    showToast("ההרשאה עודכנה", "success");
+    render();
+  } catch (err) {
+    showToast(err.message, "danger");
+  }
+}
+
+async function toggleUserActive(uid, isActive) {
+  try {
+    await api(`/api/users/${uid}`, { method: "PATCH", body: JSON.stringify({ is_active: isActive }) });
+    showToast(isActive ? "העובד הופעל" : "העובד הושבת", "success");
+    render();
+  } catch (err) {
+    showToast(err.message, "danger");
+  }
+}
+
+async function deleteUser(uid) {
+  try {
+    await api(`/api/users/${uid}`, { method: "DELETE" });
+    showToast("העובד הוסר מהמערכת", "success");
+    render();
+  } catch (err) {
+    showToast(err.message, "danger");
+  }
 }
 
 async function saveRule(id) {
@@ -1326,6 +1520,13 @@ document.addEventListener("keydown", (e) => {
 
 document.querySelectorAll(".nav-tab").forEach((b) => {
   b.addEventListener("click", () => setView(b.dataset.view));
+});
+
+document.getElementById("userSwitcher")?.addEventListener("change", (e) => {
+  state.currentUserId = e.target.value;
+  localStorage.setItem("motoscan_user_id", state.currentUserId);
+  showToast("הוחלף משתמש פעיל — ההרשאות עודכנו", "success");
+  render();
 });
 
 setView("home");

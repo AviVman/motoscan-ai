@@ -14,7 +14,17 @@ APP_DIR = os.path.dirname(os.path.abspath(__file__))
 if APP_DIR not in sys.path:
     sys.path.insert(0, APP_DIR)
 
-from db import DEFAULT_TENANT_ID, get_conn, init_db, normalize_sku, now_iso, reset_db
+from db import (
+    DEFAULT_TENANT_ID,
+    DEFAULT_USER_ID,
+    ROLE_DEFAULT_PERMISSIONS,
+    default_permissions_for_role,
+    get_conn,
+    init_db,
+    normalize_sku,
+    now_iso,
+    reset_db,
+)
 from services import (
     DEMO_SCENARIOS,
     GEMINI_API_KEY,
@@ -65,6 +75,66 @@ class MotoScanHandler(BaseHTTPRequestHandler):
                 self.send_header(k, v)
         self.end_headers()
         self.wfile.write(data)
+
+    def get_active_user(self, conn) -> dict:
+        req_uid = (self.headers.get("X-User-Id") or "").strip() or DEFAULT_USER_ID
+        row = conn.execute(
+            "SELECT * FROM users WHERE id=? AND tenant_id=? AND is_active=1",
+            (req_uid, DEFAULT_TENANT_ID),
+        ).fetchone()
+        if not row:
+            row = conn.execute(
+                "SELECT * FROM users WHERE id=? AND tenant_id=?",
+                (DEFAULT_USER_ID, DEFAULT_TENANT_ID),
+            ).fetchone()
+        if not row:
+            return {
+                "id": DEFAULT_USER_ID,
+                "full_name": "מנהל מוסך",
+                "email": "",
+                "role": "admin",
+                "is_active": 1,
+                "permissions": default_permissions_for_role("admin"),
+            }
+        d = dict(row)
+        perms = default_permissions_for_role(d["role"])
+        try:
+            stored = json.loads(d.get("permissions_json") or "{}")
+            if isinstance(stored, dict):
+                perms.update({k: bool(v) for k, v in stored.items()})
+        except Exception:
+            pass
+        d["permissions"] = perms
+        return d
+
+    def list_users_clean(self, conn) -> list[dict]:
+        rows = conn.execute(
+            "SELECT * FROM users WHERE tenant_id=? ORDER BY CASE role WHEN 'admin' THEN 1 WHEN 'staff' THEN 2 ELSE 3 END, created_at ASC",
+            (DEFAULT_TENANT_ID,),
+        ).fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            perms = default_permissions_for_role(d["role"])
+            try:
+                stored = json.loads(d.get("permissions_json") or "{}")
+                if isinstance(stored, dict):
+                    perms.update({k: bool(v) for k, v in stored.items()})
+            except Exception:
+                pass
+            d["permissions"] = perms
+            out.append(d)
+        return out
+
+    def require_perm(self, conn, perm_key: str, action_label: str) -> dict | None:
+        user = self.get_active_user(conn)
+        if not user["permissions"].get(perm_key, False):
+            self.send_json(
+                {"error": f"אין לך הרשאה ל{action_label} ({user['full_name']}). פנה למנהל המוסך."},
+                status=403,
+            )
+            return None
+        return user
 
     def read_json_body(self) -> dict:
         length = int(self.headers.get("Content-Length", "0"))
@@ -134,6 +204,9 @@ class MotoScanHandler(BaseHTTPRequestHandler):
         if path == "/api/settings":
             return self.handle_get_settings()
 
+        if path == "/api/users":
+            return self.handle_list_users()
+
         # Static files
         return self.serve_static(path)
 
@@ -163,6 +236,8 @@ class MotoScanHandler(BaseHTTPRequestHandler):
                 return self.handle_commit_orders_file()
             if path == "/api/pricing-rules":
                 return self.handle_update_pricing_rule()
+            if path == "/api/users":
+                return self.handle_create_user()
             if path == "/api/demo/reset":
                 reset_db()
                 return self.send_json({"ok": True})
@@ -180,6 +255,12 @@ class MotoScanHandler(BaseHTTPRequestHandler):
                 return self.handle_update_line(parts[2], parts[4])
             except Exception as exc:
                 return self.send_json({"error": str(exc)}, status=400)
+        # /api/users/<user_id>
+        if len(parts) == 3 and parts[0] == "api" and parts[1] == "users":
+            try:
+                return self.handle_update_user(parts[2])
+            except Exception as exc:
+                return self.send_json({"error": str(exc)}, status=400)
         return self.send_json({"error": "Not found"}, status=404)
 
     def do_DELETE(self) -> None:
@@ -187,10 +268,15 @@ class MotoScanHandler(BaseHTTPRequestHandler):
         parts = parsed.path.strip("/").split("/")
         if len(parts) == 3 and parts[0] == "api" and parts[1] == "sku-mappings":
             conn = get_conn()
+            if not self.require_perm(conn, "can_edit_lines", "ניהול מיפויי מק\"טים"):
+                conn.close()
+                return
             conn.execute("DELETE FROM supplier_sku_mappings WHERE id=? AND tenant_id=?", (parts[2], DEFAULT_TENANT_ID))
             conn.commit()
             conn.close()
             return self.send_json({"ok": True})
+        if len(parts) == 3 and parts[0] == "api" and parts[1] == "users":
+            return self.handle_delete_user(parts[2])
         return self.send_json({"error": "Not found"}, status=404)
 
     # --- Handlers ---
@@ -219,6 +305,8 @@ class MotoScanHandler(BaseHTTPRequestHandler):
             "SELECT COUNT(*) FROM orders WHERE tenant_id=? AND status IN ('open', 'partially_received')",
             (DEFAULT_TENANT_ID,),
         ).fetchone()[0]
+        current_user = self.get_active_user(conn)
+        users_list = self.list_users_clean(conn)
         conn.close()
 
         stats = {
@@ -234,6 +322,8 @@ class MotoScanHandler(BaseHTTPRequestHandler):
         self.send_json(
             {
                 "tenant": tenant,
+                "current_user": current_user,
+                "users": users_list,
                 "ai_mode": "gemini_live" if GEMINI_API_KEY else "demo_ready",
                 "stats": stats,
                 "recent_documents": docs[:10],
@@ -321,6 +411,10 @@ class MotoScanHandler(BaseHTTPRequestHandler):
         )
 
     def handle_scan_demo(self) -> None:
+        conn = get_conn()
+        if not self.require_perm(conn, "can_scan", "צילום או סריקת תעודות"):
+            conn.close()
+            return
         body = self.read_json_body()
         scenario_id = body.get("scenario_id") or DEMO_SCENARIOS[0]["id"]
         scenario = next((s for s in DEMO_SCENARIOS if s["id"] == scenario_id), DEMO_SCENARIOS[0])
@@ -329,7 +423,6 @@ class MotoScanHandler(BaseHTTPRequestHandler):
         cloned = json.loads(json.dumps(scenario))
         cloned["doc_number"] = f"{scenario['doc_number']}-{uuid.uuid4().hex[:2].upper()}"
 
-        conn = get_conn()
         result = ingest_extracted_document(
             conn,
             cloned,
@@ -340,12 +433,17 @@ class MotoScanHandler(BaseHTTPRequestHandler):
         self.send_json(result, status=201)
 
     def handle_upload_document(self) -> None:
+        conn = get_conn()
+        if not self.require_perm(conn, "can_scan", "העלאת תעודות"):
+            conn.close()
+            return
         body = self.read_json_body()
         data_url = body.get("data_url") or ""
         mime_type = body.get("mime_type") or "image/jpeg"
         filename = body.get("filename") or "scan.jpg"
 
         if "," not in data_url:
+            conn.close()
             return self.send_json({"error": "קובץ לא תקין"}, status=400)
 
         header, b64_part = data_url.split(",", 1)
@@ -362,7 +460,6 @@ class MotoScanHandler(BaseHTTPRequestHandler):
             extracted["doc_number"] = f"SCAN-{uuid.uuid4().hex[:4].upper()}"
             used_model = "Demo Extractor (הגדר GEMINI_API_KEY לחילוץ חי)"
 
-        conn = get_conn()
         # Only store inline preview if image and <= 2.5MB
         stored_preview = data_url if (mime_type.startswith("image/") and len(raw_bytes) <= 2_500_000) else None
         result = ingest_extracted_document(conn, extracted, file_hash=file_hash, ocr_model=used_model, uploaded_data_url=stored_preview)
@@ -372,6 +469,16 @@ class MotoScanHandler(BaseHTTPRequestHandler):
     def handle_update_line(self, doc_id: str, line_id: str) -> None:
         body = self.read_json_body()
         conn = get_conn()
+        # Allow manual_entered_v1 checkbox for anyone with export/view; require can_edit_lines for actual edits
+        is_only_check = list(body.keys()) == ["manual_entered_v1"]
+        user = self.require_perm(
+            conn,
+            "can_export_nesher" if is_only_check else "can_edit_lines",
+            "סימון הזנה" if is_only_check else "עריכת כמויות, מק\"טים ומחירים",
+        )
+        if not user:
+            conn.close()
+            return
         doc = conn.execute("SELECT * FROM documents WHERE id=? AND tenant_id=?", (doc_id, DEFAULT_TENANT_ID)).fetchone()
         line = conn.execute("SELECT * FROM document_lines WHERE id=? AND document_id=?", (line_id, doc_id)).fetchone()
         if not doc or not line:
@@ -504,6 +611,10 @@ class MotoScanHandler(BaseHTTPRequestHandler):
 
     def handle_reopen_document(self, doc_id: str) -> None:
         conn = get_conn()
+        user = self.require_perm(conn, "can_approve", "פתיחה מחדש של תעודה מאושרת")
+        if not user:
+            conn.close()
+            return
         doc = conn.execute("SELECT * FROM documents WHERE id=? AND tenant_id=?", (doc_id, DEFAULT_TENANT_ID)).fetchone()
         if not doc:
             conn.close()
@@ -514,13 +625,17 @@ class MotoScanHandler(BaseHTTPRequestHandler):
         ).fetchone()[0]
         next_status = "has_exceptions" if exc_cnt > 0 else "needs_review"
         conn.execute("UPDATE documents SET status=?, updated_at=? WHERE id=?", (next_status, now_iso(), doc_id))
-        add_audit_log(conn, "document", doc_id, "reopened", f"מסמך {doc['doc_number']} נפתח מחדש לעריכה")
+        add_audit_log(conn, "document", doc_id, "reopened", f"מסמך {doc['doc_number']} נפתח מחדש לעריכה", user_name=user["full_name"])
         conn.commit()
         conn.close()
         self.send_json({"ok": True, "status": next_status})
 
     def handle_approve_document(self, doc_id: str) -> None:
         conn = get_conn()
+        user = self.require_perm(conn, "can_approve", "אישור סופי של תעודה")
+        if not user:
+            conn.close()
+            return
         doc = conn.execute("SELECT * FROM documents WHERE id=? AND tenant_id=?", (doc_id, DEFAULT_TENANT_ID)).fetchone()
         if not doc:
             conn.close()
@@ -529,7 +644,7 @@ class MotoScanHandler(BaseHTTPRequestHandler):
         ts = now_iso()
         conn.execute(
             "UPDATE documents SET status='approved', approved_by=?, approved_at=?, updated_at=? WHERE id=?",
-            ("אבי כהן (מנהל מוסך)", ts, ts, doc_id),
+            (user["full_name"], ts, ts, doc_id),
         )
         add_audit_log(
             conn,
@@ -538,6 +653,7 @@ class MotoScanHandler(BaseHTTPRequestHandler):
             "approved",
             f"מסמך {doc['doc_number']} אושר סופית ומוכן לייצוא/קליטה בנשר",
             {"total": doc["calculated_total"]},
+            user_name=user["full_name"],
         )
         conn.commit()
         conn.close()
@@ -615,6 +731,11 @@ class MotoScanHandler(BaseHTTPRequestHandler):
         )
 
     def handle_commit_orders_file(self) -> None:
+        conn = get_conn()
+        user = self.require_perm(conn, "can_export_nesher", "ייבוא קובץ הזמנות מנשר")
+        if not user:
+            conn.close()
+            return
         body = self.read_json_body()
         filename = body.get("filename") or "orders.csv"
         raw_bytes = base64.b64decode(body.get("file_base64") or "")
@@ -622,7 +743,6 @@ class MotoScanHandler(BaseHTTPRequestHandler):
         headers, rows = parse_spreadsheet_bytes(raw_bytes, filename)
         if not mapping:
             mapping = detect_order_columns(headers)
-        conn = get_conn()
         res = import_orders_with_mapping(conn, rows, mapping, filename)
         conn.close()
         self.send_json(res, status=201)
@@ -722,9 +842,14 @@ class MotoScanHandler(BaseHTTPRequestHandler):
                 (DEFAULT_TENANT_ID,),
             ).fetchall()
         ]
+        current_user = self.get_active_user(conn)
+        users_list = self.list_users_clean(conn)
         conn.close()
         self.send_json(
             {
+                "current_user": current_user,
+                "users": users_list,
+                "role_defaults": ROLE_DEFAULT_PERMISSIONS,
                 "suppliers": suppliers,
                 "pricing_rules": rules,
                 "sku_mappings": mappings,
@@ -735,11 +860,16 @@ class MotoScanHandler(BaseHTTPRequestHandler):
         )
 
     def handle_update_pricing_rule(self) -> None:
+        conn = get_conn()
+        user = self.require_perm(conn, "can_edit_pricing", "שינוי כללי תמחור")
+        if not user:
+            conn.close()
+            return
         body = self.read_json_body()
         rule_id = body.get("id")
         if not rule_id:
+            conn.close()
             return self.send_json({"error": "חסר מזהה כלל"}, status=400)
-        conn = get_conn()
         conn.execute(
             """
             UPDATE pricing_rules
@@ -755,7 +885,113 @@ class MotoScanHandler(BaseHTTPRequestHandler):
                 DEFAULT_TENANT_ID,
             ),
         )
-        add_audit_log(conn, "pricing_rule", rule_id, "updated", f"עודכן כלל תמחור (+{body.get('markup_pct')}%)", body)
+        add_audit_log(conn, "pricing_rule", rule_id, "updated", f"עודכן כלל תמחור (+{body.get('markup_pct')}%)", body, user_name=user["full_name"])
+        conn.commit()
+        conn.close()
+        self.send_json({"ok": True})
+
+    def handle_list_users(self) -> None:
+        conn = get_conn()
+        current_user = self.get_active_user(conn)
+        users_list = self.list_users_clean(conn)
+        conn.close()
+        self.send_json({"current_user": current_user, "users": users_list, "role_defaults": ROLE_DEFAULT_PERMISSIONS})
+
+    def handle_create_user(self) -> None:
+        conn = get_conn()
+        actor = self.require_perm(conn, "can_manage_users", "הוספת עובדים והרשאות")
+        if not actor:
+            conn.close()
+            return
+        body = self.read_json_body()
+        full_name = str(body.get("full_name") or "").strip()
+        email = str(body.get("email") or "").strip()
+        role = str(body.get("role") or "staff").strip()
+        if role not in ROLE_DEFAULT_PERMISSIONS:
+            role = "staff"
+        if not full_name:
+            conn.close()
+            return self.send_json({"error": "חובה להזין שם מלא"}, status=400)
+        perms = default_permissions_for_role(role)
+        if isinstance(body.get("permissions"), dict):
+            for k in perms:
+                if k in body["permissions"]:
+                    perms[k] = bool(body["permissions"][k])
+        uid = f"user-{uuid.uuid4().hex[:8]}"
+        conn.execute(
+            "INSERT INTO users (id, tenant_id, full_name, email, role, permissions_json, is_active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (uid, DEFAULT_TENANT_ID, full_name, email or f"{uid}@garage.local", role, json.dumps(perms), 1, now_iso()),
+        )
+        add_audit_log(conn, "user", uid, "created", f"נוסף עובד חדש: {full_name} ({role})", {"role": role, "permissions": perms}, user_name=actor["full_name"])
+        conn.commit()
+        conn.close()
+        self.send_json({"ok": True, "id": uid}, status=201)
+
+    def handle_update_user(self, target_uid: str) -> None:
+        conn = get_conn()
+        actor = self.require_perm(conn, "can_manage_users", "עדכון הרשאות עובדים")
+        if not actor:
+            conn.close()
+            return
+        target = conn.execute("SELECT * FROM users WHERE id=? AND tenant_id=?", (target_uid, DEFAULT_TENANT_ID)).fetchone()
+        if not target:
+            conn.close()
+            return self.send_json({"error": "משתמש לא נמצא"}, status=404)
+
+        body = self.read_json_body()
+        new_role = str(body.get("role") or target["role"])
+        if new_role not in ROLE_DEFAULT_PERMISSIONS:
+            new_role = target["role"]
+
+        perms = default_permissions_for_role(new_role)
+        try:
+            existing_perms = json.loads(target["permissions_json"] or "{}")
+            if "role" not in body and isinstance(existing_perms, dict):
+                perms.update({k: bool(v) for k, v in existing_perms.items()})
+        except Exception:
+            pass
+        if isinstance(body.get("permissions"), dict):
+            for k in perms:
+                if k in body["permissions"]:
+                    perms[k] = bool(body["permissions"][k])
+
+        is_active = 1 if body.get("is_active", bool(target["is_active"])) else 0
+
+        # Protect against locking out the primary admin
+        if target_uid == DEFAULT_USER_ID:
+            is_active = 1
+            perms["can_manage_users"] = True
+
+        conn.execute(
+            "UPDATE users SET role=?, permissions_json=?, is_active=? WHERE id=? AND tenant_id=?",
+            (new_role, json.dumps(perms), is_active, target_uid, DEFAULT_TENANT_ID),
+        )
+        add_audit_log(
+            conn,
+            "user",
+            target_uid,
+            "permissions_updated",
+            f"עודכנו הרשאות עבור {target['full_name']}",
+            {"role": new_role, "permissions": perms, "is_active": bool(is_active)},
+            user_name=actor["full_name"],
+        )
+        conn.commit()
+        conn.close()
+        self.send_json({"ok": True})
+
+    def handle_delete_user(self, target_uid: str) -> None:
+        conn = get_conn()
+        actor = self.require_perm(conn, "can_manage_users", "מחיקת משתמשים")
+        if not actor:
+            conn.close()
+            return
+        if target_uid == DEFAULT_USER_ID or target_uid == actor["id"]:
+            conn.close()
+            return self.send_json({"error": "לא ניתן למחוק את מנהל המערכת הראשי או את עצמך"}, status=400)
+        target = conn.execute("SELECT full_name FROM users WHERE id=? AND tenant_id=?", (target_uid, DEFAULT_TENANT_ID)).fetchone()
+        conn.execute("DELETE FROM users WHERE id=? AND tenant_id=?", (target_uid, DEFAULT_TENANT_ID))
+        if target:
+            add_audit_log(conn, "user", target_uid, "deleted", f"הוסר עובד מהמערכת: {target['full_name']}", user_name=actor["full_name"])
         conn.commit()
         conn.close()
         self.send_json({"ok": True})
