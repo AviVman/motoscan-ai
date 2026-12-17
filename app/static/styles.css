@@ -368,7 +368,75 @@ body {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 6px;
+  gap: 8px;
+}
+
+.cta-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* Guided Nesher Excel/CSV Dropzone & Column Mapper */
+.nesher-dropzone {
+  border: 1.5px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-subdued);
+  padding: 24px 20px;
+  text-align: center;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.nesher-dropzone.dragover {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+
+.mapper-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin: 14px 0 18px;
+}
+
+.preview-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  margin-bottom: 16px;
+}
+
+.preview-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.preview-table th {
+  text-align: right;
+  padding: 8px 10px;
+  background: var(--surface-subdued);
+  border-bottom: 1px solid var(--border);
+  color: var(--ink-muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.preview-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.preview-table tr:last-child td {
+  border-bottom: none;
+}
+
+@media (max-width: 780px) {
+  .mapper-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .drop-hint {

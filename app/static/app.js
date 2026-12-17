@@ -11,6 +11,7 @@ const state = {
   highlightLine: null,
   zoomPct: 100,
   dashboard: null,
+  ordersImportDraft: null, // { filename, file_base64, headers, mapping, preview_rows, total_rows }
   renderSeq: 0,
 };
 
@@ -195,24 +196,30 @@ async function renderHome(root, seq) {
       : "תעודות אחרונות";
 
   root.innerHTML = `
-    <!-- Grounded Polaris Action Hero with Drag & Drop -->
+    <!-- Grounded Polaris Action Hero (Focused on V1 Nesher File Flow) -->
     <section class="scan-hero" id="heroDropZone">
       <div class="scan-hero-main">
         <div>
-          <h1>קליטת תעודת משלוח חדשה</h1>
-          <p>מצלמים את הדף, מאשרים רק את החריגות ומעבירים לנשר בלי להקליד ידנית.</p>
+          <h1>קליטת תעודות משלוח לנשר</h1>
+          <p>מעלים קובץ הזמנות מנשר, מצלמים תעודות ספק ומורידים קובץ מוכן ונקי חזרה לנשר.</p>
           <div class="hero-steps">
-            <span class="hero-step-chip"><span class="hero-step-num">01</span>צילום או העלאה</span>
-            <span class="hero-step-chip"><span class="hero-step-num">02</span>בדיקה ואישור</span>
-            <span class="hero-step-chip"><span class="hero-step-num">03</span>העברה לנשר</span>
+            <span class="hero-step-chip"><span class="hero-step-num">01</span>העלאת קובץ מנשר</span>
+            <span class="hero-step-chip"><span class="hero-step-num">02</span>צילום ובדיקת חריגות</span>
+            <span class="hero-step-chip"><span class="hero-step-num">03</span>הורדת קובץ לנשר</span>
           </div>
         </div>
         <div class="scan-hero-cta">
-          <button class="btn btn-primary btn-lg" onclick="openCameraPicker()">
-            ${ICONS.camera}
-            <span>צלם או העלה תעודה</span>
-          </button>
-          <span class="drop-hint">או גרור קובץ תמונה / PDF לכאן</span>
+          <div class="cta-row">
+            <button class="btn btn-primary btn-lg" onclick="openCameraPicker()">
+              ${ICONS.camera}
+              <span>צלם או העלה תעודה</span>
+            </button>
+            <button class="btn btn-lg" onclick="setView('orders')">
+              ${ICONS.upload}
+              <span>קובץ הזמנות מנשר</span>
+            </button>
+          </div>
+          <span class="drop-hint">אפשר גם לגרור צילום תעודה / PDF ישירות לכאן</span>
         </div>
       </div>
 
@@ -254,7 +261,14 @@ async function renderHome(root, seq) {
               : ""
           }
         </div>
-        <button class="btn btn-sm" onclick="setView('archive')">לכל התעודות</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          ${
+            st.approved_ready > 0
+              ? `<a class="btn btn-accent btn-sm" href="/api/exports/approved.csv" onclick="setTimeout(()=>render(), 700)">${ICONS.download}<span>הורד קובץ מרוכז לנשר (${st.approved_ready})</span></a>`
+              : ""
+          }
+          <button class="btn btn-sm" onclick="setView('archive')">לכל התעודות</button>
+        </div>
       </div>
 
       ${
@@ -437,25 +451,26 @@ async function renderReview(root, docId, seq) {
             </p>
 
             <div class="handoff-grid">
-              <a class="handoff-option" href="/api/documents/${doc.id}/export.csv" onclick="setTimeout(()=>render(), 700)">
+              <a class="handoff-option" href="/api/documents/${doc.id}/export.csv?encoding=utf-8-bom" onclick="setTimeout(()=>render(), 700)">
                 <span class="handoff-icon">${ICONS.download}</span>
                 <strong style="font-size:15px">הורד קובץ Excel לנשר</strong>
-                <span style="font-size:13px;color:var(--ink-muted)">קובץ עברי מסודר לפתיחה ב-Excel או ייבוא ישיר לנשר.</span>
+                <span style="font-size:13px;color:var(--ink-muted)">קובץ CSV בעברית (UTF-8) לפתיחה נקייה ב-Excel או ייבוא לנשר.</span>
               </a>
 
               <button class="handoff-option" onclick="openManualChecklist()">
                 <span class="handoff-icon">${ICONS.list}</span>
                 <strong style="font-size:15px">הזנה מהירה שורה-שורה</strong>
-                <span style="font-size:13px;color:var(--ink-muted)">רשימה נקייה עם כפתורי העתקה וסימון על כל פריט שהוזן.</span>
+                <span style="font-size:13px;color:var(--ink-muted)">רשימה נקייה עם כפתורי העתקה וסימון V על כל פריט שהוזן בנשר.</span>
               </button>
             </div>
 
-            <div style="margin-top:20px;padding-top:16px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
-              <div>
-                <div style="font-size:14px;font-weight:600">חיבור ישיר לנשר (גרסה הבאה)</div>
-                <div style="font-size:13px;color:var(--ink-muted)">לאחר פתיחת ממשק מול תבל תוכנה, השליחה תתבצע מכאן בלחיצה אחת.</div>
+            <div style="margin-top:18px;padding-top:14px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+              <div style="font-size:13px;color:var(--ink-muted)">
+                צריך קידוד עברי ישן לתוכנת נשר (Windows-1255)?
               </div>
-              <button class="btn btn-accent btn-sm" onclick="syncV2Demo('${doc.id}')">${ICONS.send}<span>הדמיית שליחה ישירה</span></button>
+              <a class="btn btn-sm" href="/api/documents/${doc.id}/export.csv?encoding=cp1255" onclick="setTimeout(()=>render(), 700)">
+                ${ICONS.download}<span>הורד בקידוד Windows-1255</span>
+              </a>
             </div>
           </div>
 
@@ -918,25 +933,94 @@ async function syncV2Demo(docId) {
   }
 }
 
-// --- 3. ORDERS (SWISS-GRID ALIGNED) ---
+// --- 3. ORDERS (V1 NESHER FILE IMPORT + COLUMN MAPPING + SWISS-GRID) ---
+
+const ORDER_MAP_FIELDS = [
+  ["order_number", "מספר הזמנה *"],
+  ["supplier", "שם ספק"],
+  ["sku", "מק\"ט פנימי *"],
+  ["description", "תיאור פריט"],
+  ["qty", "כמות מוזמנת"],
+  ["purchase_price", "מחיר קנייה"],
+  ["sale_price", "מחיר מכירה"],
+];
 
 async function renderOrders(root, seq) {
   const data = await api("/api/orders");
   if (seq !== state.renderSeq) return;
 
+  const draft = state.ordersImportDraft;
+
+  const mapperHtml = draft
+    ? `
+      <div class="card card-pad" style="border-color:var(--accent-border)">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px">
+          <div>
+            <span class="badge badge-accent">תצוגה מקדימה לפני ייבוא</span>
+            <h3 style="margin:6px 0 2px;font-size:17px">${esc(draft.filename)}</h3>
+            <div style="font-size:13px;color:var(--ink-muted)">זוהו ${draft.total_rows} שורות בקובץ. ודא שהעמודות ממופות נכון ולחץ "ייבא הזמנות".</div>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-sm" onclick="cancelOrdersImport()">ביטול</button>
+            <button class="btn btn-primary btn-sm" onclick="commitOrdersImport()">${ICONS.check}<span>ייבא ${draft.total_rows} שורות למערכת</span></button>
+          </div>
+        </div>
+
+        <div class="mapper-grid">
+          ${ORDER_MAP_FIELDS.map(
+            ([key, label]) => `
+            <div class="field">
+              <label for="map-${key}">${label}</label>
+              <select class="select" id="map-${key}" onchange="updateOrderMap('${key}', this.value)">
+                <option value="">— ללא —</option>
+                ${draft.headers
+                  .map((h) => `<option value="${esc(h)}" ${draft.mapping[key] === h ? "selected" : ""}>${esc(h)}</option>`)
+                  .join("")}
+              </select>
+            </div>`
+          ).join("")}
+        </div>
+
+        <div class="preview-table-wrap">
+          <table class="preview-table">
+            <thead>
+              <tr>${draft.headers.map((h) => `<th>${esc(h)}</th>`).join("")}</tr>
+            </thead>
+            <tbody>
+              ${draft.preview_rows
+                .map((r) => `<tr>${draft.headers.map((h) => `<td>${esc(r[h] || "")}</td>`).join("")}</tr>`)
+                .join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>`
+    : `
+      <div class="card card-pad">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:16px">
+          <div>
+            <h2 style="margin:0 0 3px;font-size:18px">העלאת קובץ הזמנות מנשר (Excel / CSV)</h2>
+            <div style="font-size:14px;color:var(--ink-muted)">ייצא הזמנות פתוחות מנשר והעלה כאן — המערכת מזהה אוטומטית קבצי .xlsx ו-.csv (UTF-8 ו-Windows-1255).</div>
+          </div>
+          <a class="btn btn-sm" href="/api/orders/sample.csv">${ICONS.download}<span>הורד קובץ דוגמה</span></a>
+        </div>
+
+        <div class="nesher-dropzone" id="ordersDropZone">
+          <div style="margin-bottom:10px;color:var(--ink-secondary);font-weight:600">
+            גרור לכאן קובץ Excel (.xlsx) או CSV שיוצא מנשר
+          </div>
+          <label class="btn btn-primary">
+            ${ICONS.upload}<span>בחר קובץ הזמנות מנשר</span>
+            <input type="file" id="ordersFileInput" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="display:none" />
+          </label>
+        </div>
+      </div>`;
+
   root.innerHTML = `
-    <div class="card card-pad" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
-      <div>
-        <h2 style="margin:0 0 3px;font-size:18px">הזמנות פתוחות מנשר</h2>
-        <div style="font-size:14px;color:var(--ink-muted)">כל תעודה שמצולמת מושווית אוטומטית מול ההזמנות הפתוחות כאן.</div>
-      </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <a class="btn btn-sm" href="/api/orders/sample.csv">${ICONS.download}<span>תבנית דוגמה</span></a>
-        <label class="btn btn-primary btn-sm">
-          ${ICONS.upload}<span>העלה קובץ הזמנות</span>
-          <input type="file" id="ordersCsvInput" accept=".csv,text/csv" style="display:none" />
-        </label>
-      </div>
+    ${mapperHtml}
+
+    <div class="group-heading" style="margin-top:20px">
+      <span>הזמנות פתוחות פעילות במערכת (${data.orders.length})</span>
+      <span style="font-weight:400;color:var(--ink-muted)">כל תעודת ספק שתצלם מושווית מול ההזמנות האלה</span>
     </div>
 
     ${data.orders
@@ -980,25 +1064,87 @@ async function renderOrders(root, seq) {
       .join("")}
   `;
 
-  document.getElementById("ordersCsvInput").addEventListener("change", (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = async () => {
-      const b64 = String(reader.result).split(",")[1];
-      try {
-        const res = await api("/api/orders/import-csv", {
-          method: "POST",
-          body: JSON.stringify({ csv_base64: b64 }),
-        });
-        showToast(`יובאו ${res.orders_created} הזמנות חדשות`, "success");
-        render();
-      } catch (err) {
-        showToast(err.message, "danger");
-      }
-    };
-    reader.readAsDataURL(file);
-  });
+  const fileInput = document.getElementById("ordersFileInput");
+  const dropZone = document.getElementById("ordersDropZone");
+  if (fileInput) {
+    fileInput.addEventListener("change", (e) => {
+      const f = e.target.files[0];
+      if (f) previewOrdersFile(f);
+    });
+  }
+  if (dropZone) {
+    dropZone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      dropZone.classList.add("dragover");
+    });
+    dropZone.addEventListener("dragleave", () => dropZone.classList.remove("dragover"));
+    dropZone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropZone.classList.remove("dragover");
+      const f = e.dataTransfer?.files?.[0];
+      if (f) previewOrdersFile(f);
+    });
+  }
+}
+
+function previewOrdersFile(file) {
+  const reader = new FileReader();
+  reader.onload = async () => {
+    const b64 = String(reader.result).split(",")[1];
+    try {
+      const res = await api("/api/orders/preview-file", {
+        method: "POST",
+        body: JSON.stringify({ filename: file.name, file_base64: b64 }),
+      });
+      state.ordersImportDraft = {
+        filename: res.filename,
+        file_base64: b64,
+        headers: res.headers,
+        mapping: res.detected_mapping || {},
+        preview_rows: res.preview_rows || [],
+        total_rows: res.total_rows || 0,
+      };
+      render();
+    } catch (err) {
+      showToast(err.message, "danger");
+    }
+  };
+  reader.readAsDataURL(file);
+}
+
+function updateOrderMap(key, colName) {
+  if (state.ordersImportDraft) {
+    state.ordersImportDraft.mapping[key] = colName;
+  }
+}
+
+function cancelOrdersImport() {
+  state.ordersImportDraft = null;
+  render();
+}
+
+async function commitOrdersImport() {
+  const d = state.ordersImportDraft;
+  if (!d) return;
+  if (!d.mapping.order_number || !d.mapping.sku) {
+    showToast("חובה למפות לפחות מספר הזמנה ומק\"ט פנימי", "danger");
+    return;
+  }
+  try {
+    const res = await api("/api/orders/commit-file", {
+      method: "POST",
+      body: JSON.stringify({
+        filename: d.filename,
+        file_base64: d.file_base64,
+        mapping: d.mapping,
+      }),
+    });
+    state.ordersImportDraft = null;
+    showToast(`יובאו ${res.orders_created} הזמנות חדשות ו-${res.lines_imported} שורות מנשר!`, "success");
+    render();
+  } catch (err) {
+    showToast(err.message, "danger");
+  }
 }
 
 // --- 4. ARCHIVE ---

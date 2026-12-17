@@ -20,11 +20,15 @@ from services import (
     GEMINI_API_KEY,
     GEMINI_MODEL,
     add_audit_log,
+    detect_order_columns,
+    export_approved_batch_csv,
     export_document_csv,
     extract_with_gemini,
     import_orders_csv,
+    import_orders_with_mapping,
     ingest_extracted_document,
     match_line_to_orders,
+    parse_spreadsheet_bytes,
     recalculate_document_totals,
     render_demo_invoice_svg,
 )
@@ -104,7 +108,12 @@ class MotoScanHandler(BaseHTTPRequestHandler):
                 return self.send_bytes(svg.encode("utf-8"), "image/svg+xml; charset=utf-8")
             # /api/documents/<id>/export.csv
             if len(parts) == 4 and parts[3] == "export.csv":
-                return self.handle_export_csv(parts[2])
+                enc = (qs.get("encoding") or ["utf-8-bom"])[0]
+                return self.handle_export_csv(parts[2], encoding=enc)
+
+        if path == "/api/exports/approved.csv":
+            enc = (qs.get("encoding") or ["utf-8-bom"])[0]
+            return self.handle_export_approved_batch(encoding=enc)
 
         if path == "/api/orders":
             return self.handle_list_orders()
@@ -148,6 +157,10 @@ class MotoScanHandler(BaseHTTPRequestHandler):
                 return self.handle_sync_v2_demo(doc_id)
             if path == "/api/orders/import-csv":
                 return self.handle_import_orders_csv()
+            if path == "/api/orders/preview-file":
+                return self.handle_preview_orders_file()
+            if path == "/api/orders/commit-file":
+                return self.handle_commit_orders_file()
             if path == "/api/pricing-rules":
                 return self.handle_update_pricing_rule()
             if path == "/api/demo/reset":
@@ -530,14 +543,14 @@ class MotoScanHandler(BaseHTTPRequestHandler):
         conn.close()
         self.send_json({"ok": True, "status": "approved", "approved_at": ts})
 
-    def handle_export_csv(self, doc_id: str) -> None:
+    def handle_export_csv(self, doc_id: str, encoding: str = "utf-8-bom") -> None:
         conn = get_conn()
         doc = conn.execute("SELECT * FROM documents WHERE id=? AND tenant_id=?", (doc_id, DEFAULT_TENANT_ID)).fetchone()
         if not doc:
             conn.close()
             return self.send_json({"error": "מסמך לא נמצא"}, status=404)
 
-        filename, csv_bytes = export_document_csv(conn, doc_id)
+        filename, csv_bytes, content_type = export_document_csv(conn, doc_id, encoding=encoding)
         if doc["status"] == "approved":
             conn.execute(
                 "UPDATE documents SET status='exported', updated_at=? WHERE id=?",
@@ -549,16 +562,70 @@ class MotoScanHandler(BaseHTTPRequestHandler):
                 doc_id,
                 "exported",
                 f"יוצא קובץ Excel/CSV לנשר ({filename})",
-                {"filename": filename},
+                {"filename": filename, "encoding": encoding},
             )
             conn.commit()
         conn.close()
 
         self.send_bytes(
             csv_bytes,
-            "text/csv; charset=utf-8",
+            content_type,
             extra_headers={"Content-Disposition": f'attachment; filename="{filename}"'},
         )
+
+    def handle_export_approved_batch(self, encoding: str = "utf-8-bom") -> None:
+        conn = get_conn()
+        filename, csv_bytes, content_type, exported_ids = export_approved_batch_csv(conn, encoding=encoding)
+        if not exported_ids:
+            conn.close()
+            return self.send_json({"error": "אין תעודות מאושרות הממתינות לייצוא"}, status=400)
+        ts = now_iso()
+        for doc_id in exported_ids:
+            conn.execute("UPDATE documents SET status='exported', updated_at=? WHERE id=?", (ts, doc_id))
+            add_audit_log(
+                conn,
+                "document",
+                doc_id,
+                "exported",
+                f"יוצא בקובץ מרוכז לנשר ({filename})",
+                {"filename": filename, "encoding": encoding},
+            )
+        conn.commit()
+        conn.close()
+        self.send_bytes(
+            csv_bytes,
+            content_type,
+            extra_headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
+
+    def handle_preview_orders_file(self) -> None:
+        body = self.read_json_body()
+        filename = body.get("filename") or "orders.csv"
+        raw_bytes = base64.b64decode(body.get("file_base64") or "")
+        headers, rows = parse_spreadsheet_bytes(raw_bytes, filename)
+        mapping = detect_order_columns(headers)
+        self.send_json(
+            {
+                "filename": filename,
+                "headers": headers,
+                "detected_mapping": mapping,
+                "preview_rows": rows[:5],
+                "total_rows": len(rows),
+            }
+        )
+
+    def handle_commit_orders_file(self) -> None:
+        body = self.read_json_body()
+        filename = body.get("filename") or "orders.csv"
+        raw_bytes = base64.b64decode(body.get("file_base64") or "")
+        mapping = body.get("mapping") or {}
+        headers, rows = parse_spreadsheet_bytes(raw_bytes, filename)
+        if not mapping:
+            mapping = detect_order_columns(headers)
+        conn = get_conn()
+        res = import_orders_with_mapping(conn, rows, mapping, filename)
+        conn.close()
+        self.send_json(res, status=201)
 
     def handle_sync_v2_demo(self, doc_id: str) -> None:
         conn = get_conn()

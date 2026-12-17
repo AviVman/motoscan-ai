@@ -6,10 +6,13 @@ import io
 import json
 import math
 import os
+import re
 import sqlite3
 import urllib.error
 import urllib.request
 import uuid
+import xml.etree.ElementTree as ET
+import zipfile
 
 from db import DEFAULT_TENANT_ID, normalize_sku, now_iso
 
@@ -516,37 +519,13 @@ def recalculate_document_totals(conn: sqlite3.Connection, doc_id: str) -> None:
     )
 
 
-def export_document_csv(conn: sqlite3.Connection, doc_id: str) -> tuple[str, bytes]:
-    doc = conn.execute("SELECT * FROM documents WHERE id=?", (doc_id,)).fetchone()
-    lines = conn.execute(
-        "SELECT * FROM document_lines WHERE document_id=? ORDER BY line_number ASC",
-        (doc_id,),
-    ).fetchall()
+def _encode_csv_output(csv_text: str, encoding: str = "utf-8-bom") -> tuple[bytes, str]:
+    if encoding == "cp1255":
+        return csv_text.encode("cp1255", errors="replace"), "text/csv; charset=windows-1255"
+    return ("\ufeff" + csv_text).encode("utf-8"), "text/csv; charset=utf-8"
 
-    buf = io.StringIO()
-    writer = csv.writer(buf)
-    writer.writerow(
-        [
-            "מספר הזמנה",
-            "ספק",
-            "ח.פ. ספק",
-            "מספר מסמך",
-            "תאריך מסמך",
-            "מק\"ט פנימי (נשר)",
-            "מק\"ט ספק",
-            "תיאור פריט",
-            "כמות מוזמנת",
-            "כמות שהתקבלה",
-            "מחיר קנייה",
-            "הנחה %",
-            "סה\"כ שורה",
-            "מחיר מכירה מאושר",
-            "סטטוס התאמה",
-            "מאשר",
-            "זמן אישור",
-            "מזהה מסמך MotoScan",
-        ]
-    )
+
+def _write_nesher_rows(writer, doc, lines) -> None:
     for ln in lines:
         writer.writerow(
             [
@@ -571,44 +550,222 @@ def export_document_csv(conn: sqlite3.Connection, doc_id: str) -> tuple[str, byt
             ]
         )
 
-    # UTF-8 with BOM so Hebrew opens cleanly in Microsoft Excel
+
+NESHER_EXPORT_HEADERS = [
+    "מספר הזמנה",
+    "ספק",
+    "ח.פ. ספק",
+    "מספר מסמך",
+    "תאריך מסמך",
+    "מק\"ט פנימי (נשר)",
+    "מק\"ט ספק",
+    "תיאור פריט",
+    "כמות מוזמנת",
+    "כמות שהתקבלה",
+    "מחיר קנייה",
+    "הנחה %",
+    "סה\"כ שורה",
+    "מחיר מכירה מאושר",
+    "סטטוס התאמה",
+    "מאשר",
+    "זמן אישור",
+    "מזהה מסמך MotoScan",
+]
+
+
+def export_document_csv(conn: sqlite3.Connection, doc_id: str, encoding: str = "utf-8-bom") -> tuple[str, bytes, str]:
+    doc = conn.execute("SELECT * FROM documents WHERE id=?", (doc_id,)).fetchone()
+    lines = conn.execute(
+        "SELECT * FROM document_lines WHERE document_id=? ORDER BY line_number ASC",
+        (doc_id,),
+    ).fetchall()
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(NESHER_EXPORT_HEADERS)
+    _write_nesher_rows(writer, doc, lines)
+
     filename = f"nesher_export_{doc['doc_number'] or doc['id']}.csv"
-    return filename, ("\ufeff" + buf.getvalue()).encode("utf-8")
+    data, content_type = _encode_csv_output(buf.getvalue(), encoding)
+    return filename, data, content_type
 
 
-def import_orders_csv(conn: sqlite3.Connection, csv_bytes: bytes) -> dict:
-    # Support UTF-8-BOM, UTF-8, and Israeli Windows-1255
+def export_approved_batch_csv(conn: sqlite3.Connection, encoding: str = "utf-8-bom") -> tuple[str, bytes, str, list[str]]:
+    docs = conn.execute(
+        "SELECT * FROM documents WHERE tenant_id=? AND status='approved' ORDER BY doc_date ASC, created_at ASC",
+        (DEFAULT_TENANT_ID,),
+    ).fetchall()
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(NESHER_EXPORT_HEADERS)
+    exported_ids = []
+    for doc in docs:
+        lines = conn.execute(
+            "SELECT * FROM document_lines WHERE document_id=? ORDER BY line_number ASC",
+            (doc["id"],),
+        ).fetchall()
+        _write_nesher_rows(writer, doc, lines)
+        exported_ids.append(doc["id"])
+
+    today = now_iso()[:10]
+    filename = f"nesher_batch_{today}.csv"
+    data, content_type = _encode_csv_output(buf.getvalue(), encoding)
+    return filename, data, content_type, exported_ids
+
+
+def _col_letters_to_idx(ref: str) -> int:
+    letters = "".join(ch for ch in ref if ch.isalpha()).upper()
+    idx = 0
+    for ch in letters:
+        idx = idx * 26 + (ord(ch) - ord("A") + 1)
+    return max(0, idx - 1)
+
+
+def _parse_xlsx_bytes(raw_bytes: bytes) -> tuple[list[str], list[dict]]:
+    with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
+        shared_strings: list[str] = []
+        if "xl/sharedStrings.xml" in zf.namelist():
+            root = ET.fromstring(zf.read("xl/sharedStrings.xml"))
+            ns = {"a": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+            for si in root.findall("a:si", ns):
+                parts = [t.text or "" for t in si.findall(".//a:t", ns)]
+                shared_strings.append("".join(parts))
+
+        sheet_name = "xl/worksheets/sheet1.xml"
+        if sheet_name not in zf.namelist():
+            candidates = sorted(n for n in zf.namelist() if n.startswith("xl/worksheets/sheet") and n.endswith(".xml"))
+            if not candidates:
+                raise ValueError("לא נמצא גיליון נתונים בקובץ ה-Excel")
+            sheet_name = candidates[0]
+
+        root = ET.fromstring(zf.read(sheet_name))
+        ns = {"a": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+        raw_rows: list[list[str]] = []
+        for row_el in root.findall(".//a:sheetData/a:row", ns):
+            row_vals: list[str] = []
+            for c_el in row_el.findall("a:c", ns):
+                col_idx = _col_letters_to_idx(c_el.attrib.get("r", "A1"))
+                while len(row_vals) <= col_idx:
+                    row_vals.append("")
+                c_type = c_el.attrib.get("t", "")
+                val = ""
+                if c_type == "s":
+                    v_el = c_el.find("a:v", ns)
+                    if v_el is not None and v_el.text and v_el.text.isdigit():
+                        s_idx = int(v_el.text)
+                        if s_idx < len(shared_strings):
+                            val = shared_strings[s_idx]
+                elif c_type == "inlineStr":
+                    val = "".join(t.text or "" for t in c_el.findall(".//a:t", ns))
+                else:
+                    v_el = c_el.find("a:v", ns)
+                    if v_el is not None and v_el.text is not None:
+                        val = v_el.text
+                row_vals[col_idx] = val.strip()
+            if any(v != "" for v in row_vals):
+                raw_rows.append(row_vals)
+
+    if not raw_rows:
+        raise ValueError("קובץ ה-Excel ריק")
+
+    headers = [h or f"עמודה {i + 1}" for i, h in enumerate(raw_rows[0])]
+    rows: list[dict] = []
+    for r in raw_rows[1:]:
+        row_dict = {headers[i]: (r[i] if i < len(r) else "") for i in range(len(headers))}
+        if any(v != "" for v in row_dict.values()):
+            rows.append(row_dict)
+    return headers, rows
+
+
+def parse_spreadsheet_bytes(raw_bytes: bytes, filename: str = "") -> tuple[list[str], list[dict]]:
+    if filename.lower().endswith(".xlsx") or raw_bytes[:4] == b"PK\x03\x04":
+        return _parse_xlsx_bytes(raw_bytes)
+
     text = None
     for enc in ("utf-8-sig", "utf-8", "cp1255"):
         try:
-            text = csv_bytes.decode(enc)
+            text = raw_bytes.decode(enc)
             break
         except UnicodeDecodeError:
             continue
     if text is None:
-        raise ValueError("לא ניתן לפענח את קידוד הקובץ (נתמך UTF-8 / Windows-1255)")
+        raise ValueError("לא ניתן לפענח את קידוד הקובץ (נתמך Excel .xlsx, UTF-8 ו-Windows-1255)")
 
-    reader = csv.DictReader(io.StringIO(text))
+    first_line = text.splitlines()[0] if text.splitlines() else ""
+    delimiter = ";" if first_line.count(";") > first_line.count(",") else ("\t" if first_line.count("\t") > first_line.count(",") else ",")
+    reader = csv.DictReader(io.StringIO(text), delimiter=delimiter)
+    headers = [h.strip() for h in (reader.fieldnames or []) if h is not None]
+    rows = []
+    for row in reader:
+        clean = {(k.strip() if k else ""): (str(v).strip() if v is not None else "") for k, v in row.items()}
+        if any(v != "" for v in clean.values()):
+            rows.append(clean)
+    if not headers:
+        raise ValueError("לא נמצאו כותרות עמודות בקובץ")
+    return headers, rows
+
+
+def detect_order_columns(headers: list[str]) -> dict[str, str]:
+    patterns = {
+        "order_number": ["מספר הזמנה", "הזמנה", "מס' הזמנה", "order_number", "order", "po"],
+        "supplier": ["ספק", "שם ספק", "supplier", "vendor"],
+        "sku": ["מק\"ט", "מקט", "קוד פריט", "מספר פריט", "internal_sku", "sku", "part"],
+        "description": ["תיאור", "תיאור פריט", "שם פריט", "פריט", "description", "name"],
+        "qty": ["כמות מוזמנת", "כמות", "ordered_qty", "qty", "quantity"],
+        "purchase_price": ["מחיר קנייה", "מחיר קניה", "מחיר יחידה", "עלות", "מחיר", "purchase_price", "cost", "price"],
+        "sale_price": ["מחיר מכירה", "מחירון", "לצרכן", "sale_price", "retail"],
+    }
+    detected: dict[str, str] = {}
+    used: set[str] = set()
+    for field, keywords in patterns.items():
+        for kw in keywords:
+            for h in headers:
+                if h in used:
+                    continue
+                if kw.lower() in h.lower():
+                    detected[field] = h
+                    used.add(h)
+                    break
+            if field in detected:
+                break
+    return detected
+
+
+def _parse_num(val: str) -> float | None:
+    if not val:
+        return None
+    cleaned = re.sub(r"[^\d.\-]", "", str(val).replace(",", ""))
+    if not cleaned:
+        return None
+    try:
+        return float(cleaned)
+    except ValueError:
+        return None
+
+
+def import_orders_with_mapping(
+    conn: sqlite3.Connection,
+    rows: list[dict],
+    mapping: dict[str, str],
+    filename: str = "nesher_orders",
+) -> dict:
     ts = now_iso()
     orders_created = 0
     lines_imported = 0
 
-    for row in reader:
-        # Flexible Hebrew/English header matching
-        def pick(*keys: str) -> str:
-            for k in keys:
-                if k in row and row[k] is not None and str(row[k]).strip() != "":
-                    return str(row[k]).strip()
-            return ""
+    for row in rows:
+        def get_field(key: str) -> str:
+            col = mapping.get(key) or ""
+            return str(row.get(col, "")).strip() if col else ""
 
-        order_num = pick("order_number", "מספר הזמנה", "הזמנה")
-        supplier_name = pick("supplier", "ספק", "שם ספק")
-        sku = pick("sku", "internal_sku", "מק\"ט", "מקט")
-        desc = pick("description", "תיאור", "תיאור פריט")
-        qty = float(pick("qty", "ordered_qty", "כמות", "כמות מוזמנת") or 0)
-        purchase_price = float(pick("purchase_price", "מחיר קנייה", "מחיר") or 0)
-        sale_price_raw = pick("sale_price", "מחיר מכירה")
-        sale_price = float(sale_price_raw) if sale_price_raw else None
+        order_num = get_field("order_number")
+        supplier_name = get_field("supplier")
+        sku = get_field("sku")
+        desc = get_field("description")
+        qty = _parse_num(get_field("qty")) or 0.0
+        purchase_price = _parse_num(get_field("purchase_price")) or 0.0
+        sale_price = _parse_num(get_field("sale_price"))
 
         if not order_num or not sku:
             continue
@@ -635,24 +792,39 @@ def import_orders_csv(conn: sqlite3.Connection, csv_bytes: bytes) -> dict:
             )
             orders_created += 1
 
-        line_no = conn.execute("SELECT COUNT(*) FROM order_lines WHERE order_id=?", (order_id,)).fetchone()[0] + 1
-        conn.execute(
-            "INSERT INTO order_lines VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (
-                f"ol-{uuid.uuid4().hex[:8]}",
-                DEFAULT_TENANT_ID,
-                order_id,
-                line_no,
-                sku,
-                normalize_sku(sku),
-                None,
-                desc,
-                qty,
-                0,
-                purchase_price,
-                sale_price,
-            ),
-        )
+        # Avoid duplicate SKU line inside the same order on re-import
+        existing_line = conn.execute(
+            "SELECT id FROM order_lines WHERE order_id=? AND internal_sku_normalized=?",
+            (order_id, normalize_sku(sku)),
+        ).fetchone()
+        if existing_line:
+            conn.execute(
+                """
+                UPDATE order_lines
+                SET description=?, ordered_qty=?, expected_purchase_price=?, catalog_sale_price=?
+                WHERE id=?
+                """,
+                (desc, qty, purchase_price, sale_price, existing_line["id"]),
+            )
+        else:
+            line_no = conn.execute("SELECT COUNT(*) FROM order_lines WHERE order_id=?", (order_id,)).fetchone()[0] + 1
+            conn.execute(
+                "INSERT INTO order_lines VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    f"ol-{uuid.uuid4().hex[:8]}",
+                    DEFAULT_TENANT_ID,
+                    order_id,
+                    line_no,
+                    sku,
+                    normalize_sku(sku),
+                    None,
+                    desc,
+                    qty,
+                    0,
+                    purchase_price,
+                    sale_price,
+                ),
+            )
         lines_imported += 1
 
     add_audit_log(
@@ -660,11 +832,17 @@ def import_orders_csv(conn: sqlite3.Connection, csv_bytes: bytes) -> dict:
         "orders",
         DEFAULT_TENANT_ID,
         "imported",
-        f"ייבוא קובץ הזמנות מנשר: {orders_created} הזמנות חדשות, {lines_imported} שורות",
-        {"orders_created": orders_created, "lines_imported": lines_imported},
+        f"ייבוא קובץ הזמנות מנשר ({filename}): {orders_created} הזמנות חדשות, {lines_imported} שורות",
+        {"orders_created": orders_created, "lines_imported": lines_imported, "filename": filename},
     )
     conn.commit()
     return {"orders_created": orders_created, "lines_imported": lines_imported}
+
+
+def import_orders_csv(conn: sqlite3.Connection, csv_bytes: bytes, filename: str = "orders.csv") -> dict:
+    headers, rows = parse_spreadsheet_bytes(csv_bytes, filename)
+    mapping = detect_order_columns(headers)
+    return import_orders_with_mapping(conn, rows, mapping, filename)
 
 
 def render_demo_invoice_svg(conn: sqlite3.Connection, doc_id: str, highlight_line: int | None = None) -> str:
