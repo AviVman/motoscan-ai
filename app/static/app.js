@@ -121,6 +121,14 @@ function supInitial(name) {
   return clean.charAt(0) || "ס";
 }
 
+function supToneClass(name) {
+  const s = String(name || "");
+  if (s.includes("מטרו")) return "sup-tone-0";
+  if (s.includes("אבניר")) return "sup-tone-1";
+  if (s.includes("אופנועית")) return "sup-tone-2";
+  return "sup-tone-3";
+}
+
 function showToast(msg, type = "") {
   const box = document.getElementById("toastContainer");
   const el = document.createElement("div");
@@ -213,13 +221,18 @@ async function renderHome(root, seq) {
   const st = data.stats;
 
   const demos = [
-    { id: "metro_mixed", label: "מטרו מוטור (פער מחיר ומק״ט חדש)" },
-    { id: "avnir_clean", label: "עופר אבניר (הכול תואם)" },
-    { id: "ofnoit_extra", label: "אופנועית (כולל משלוח)" },
+    { id: "metro_mixed", name: "מטרו מוטור", note: "פער מחיר, כמות חלקית ומק\"ט חדש" },
+    { id: "avnir_clean", name: "עופר אבניר", note: "חשבונית נקייה בהתאמה מלאה להזמנה" },
+    { id: "ofnoit_extra", name: "אופנועית סחר", note: "תעודת משלוח כולל שורת דמי משלוח" },
   ];
 
   // Apply clickable KPI filter
   const allDocs = data.recent_documents || [];
+  const pendingSum = allDocs.filter((d) => ["has_exceptions", "needs_review"].includes(d.status)).reduce((s, d) => s + Number(d.calculated_total || 0), 0);
+  const approvedSum = allDocs.filter((d) => d.status === "approved").reduce((s, d) => s + Number(d.calculated_total || 0), 0);
+  const doneSum = allDocs.filter((d) => ["exported", "synced_to_nesher"].includes(d.status)).reduce((s, d) => s + Number(d.calculated_total || 0), 0);
+  const totalCount = Math.max(1, st.pending_review + st.approved_ready + st.completed);
+
   const filteredDocs = allDocs.filter((d) => {
     if (state.homeFilter === "pending") return ["has_exceptions", "needs_review"].includes(d.status);
     if (state.homeFilter === "approved") return d.status === "approved";
@@ -237,59 +250,105 @@ async function renderHome(root, seq) {
       : "תעודות אחרונות";
 
   root.innerHTML = `
-    <!-- Grounded Polaris Action Hero (Focused on V1 Nesher File Flow) -->
-    <section class="scan-hero" id="heroDropZone">
-      <div class="scan-hero-main">
-        <div>
-          <h1>קליטת תעודות משלוח לנשר</h1>
-          <p>מעלים קובץ הזמנות מנשר, מצלמים תעודות ספק ומורידים קובץ מוכן ונקי חזרה לנשר.</p>
-          <div class="hero-steps">
-            <span class="hero-step-chip"><span class="hero-step-num">01</span>העלאת קובץ מנשר</span>
-            <span class="hero-step-chip"><span class="hero-step-num">02</span>צילום ובדיקת חריגות</span>
-            <span class="hero-step-chip"><span class="hero-step-num">03</span>הורדת קובץ לנשר</span>
+    <!-- Command Center Hero (Shopmonkey + Ramp Inspired) -->
+    <section class="command-hero" id="heroDropZone">
+      <div class="command-grid">
+        <div class="command-right">
+          <div>
+            <div class="eyebrow">
+              <span class="dot dot-orange"></span>
+              <span>V1 קבצי נשר &middot; ${st.open_orders} הזמנות פתוחות פעילות</span>
+            </div>
+            <h1>קליטת תעודות ספקים לנשר</h1>
+            <p>מעלים קובץ הזמנות מנשר, מצלמים תעודות ספק ומורידים קובץ נקי ומוכן לקליטה.</p>
           </div>
-        </div>
-        <div class="scan-hero-cta">
+
           <div class="cta-row">
             ${
               hasPerm("can_scan")
-                ? `<button class="btn btn-primary btn-lg" onclick="openCameraPicker()">${ICONS.camera}<span>צלם או העלה תעודה</span></button>`
-                : `<span class="badge badge-neutral">מצב צפייה בלבד (ללא הרשאת צילום)</span>`
+                ? `<button class="btn btn-accent btn-lg" onclick="openCameraPicker()">${ICONS.camera}<span>צלם או העלה תעודה</span></button>`
+                : `<span class="badge badge-neutral">מצב צפייה בלבד</span>`
             }
             ${
               hasPerm("can_export_nesher")
-                ? `<button class="btn btn-lg" onclick="setView('orders')">${ICONS.upload}<span>קובץ הזמנות מנשר</span></button>`
+                ? `<button class="btn btn-lg" onclick="setView('orders')">${ICONS.upload}<span>העלה קובץ הזמנות מנשר</span></button>`
                 : ""
             }
           </div>
-          ${hasPerm("can_scan") ? `<span class="drop-hint">אפשר גם לגרור צילום תעודה / PDF ישירות לכאן</span>` : ""}
-        </div>
-      </div>
 
-      <div class="demo-strip">
-        <span class="demo-label">להדגמה מהירה ללא דף:</span>
-        ${demos
-          .map(
-            (d) =>
-              `<button class="btn btn-sm" onclick="runDemoScan('${d.id}')">${ICONS.file}<span>${d.label}</span></button>`
-          )
-          .join("")}
+          <div class="pipeline-bar-wrap">
+            <div class="pipeline-meta">
+              <span>סטטוס קליטה שוטף</span>
+              <span class="num">${st.completed} הועברו &middot; ${st.approved_ready} מוכנות &middot; ${st.pending_review} לבדיקה</span>
+            </div>
+            <div class="pipeline-track">
+              <div class="pipe-seg-done" style="width:${(st.completed / totalCount) * 100}%"></div>
+              <div class="pipe-seg-approved" style="width:${(st.approved_ready / totalCount) * 100}%"></div>
+              <div class="pipe-seg-pending" style="width:${(st.pending_review / totalCount) * 100}%"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tactile Dark Quick-Scan Deck -->
+        <div class="command-deck">
+          <div class="deck-head">
+            <div>
+              <div class="deck-title">סריקה חיה להדגמה</div>
+              <div class="deck-sub">בחר תעודת ספק לדוגמה או גרור צילום לכאן</div>
+            </div>
+            <span class="badge" style="background:#2a2e37;color:#fdba74;border-color:#44342a">3 דוגמאות</span>
+          </div>
+          <div class="deck-cards">
+            ${demos
+              .map(
+                (d) => `
+              <button class="deck-item" onclick="runDemoScan('${d.id}')">
+                <div>
+                  <div class="deck-item-title">${d.name}</div>
+                  <div class="deck-item-sub">${d.note}</div>
+                </div>
+                <span class="deck-arrow">סרוק ←</span>
+              </button>`
+              )
+              .join("")}
+          </div>
+        </div>
       </div>
     </section>
 
-    <!-- Clickable KPI Filter Bar -->
-    <section class="stats-card" aria-label="סינון לפי סטטוס">
-      <button class="stat-cell ${state.homeFilter === "pending" ? "active-filter" : ""}" onclick="toggleHomeFilter('pending')">
-        <div class="stat-label"><span class="dot dot-red"></span>ממתינות לבדיקה שלך</div>
-        <div class="stat-value">${st.pending_review}</div>
+    <!-- Rich Telemetry KPI Strip (Clickable Filters) -->
+    <section class="kpi-strip" aria-label="סינון לפי סטטוס">
+      <button class="kpi-tile ${state.homeFilter === "pending" ? "active-filter" : ""}" onclick="toggleHomeFilter('pending')">
+        <div class="kpi-top">
+          <span class="kpi-label">ממתינות לבדיקה שלך</span>
+          <span class="kpi-icon-box kpi-icon-red">${ICONS.alert}</span>
+        </div>
+        <div class="kpi-nums">
+          <span class="kpi-big">${st.pending_review}</span>
+          <span class="kpi-money">${money(pendingSum)}</span>
+        </div>
       </button>
-      <button class="stat-cell ${state.homeFilter === "approved" ? "active-filter" : ""}" onclick="toggleHomeFilter('approved')">
-        <div class="stat-label"><span class="dot dot-orange"></span>אושרו – מוכנות לנשר</div>
-        <div class="stat-value">${st.approved_ready}</div>
+
+      <button class="kpi-tile ${state.homeFilter === "approved" ? "active-filter" : ""}" onclick="toggleHomeFilter('approved')">
+        <div class="kpi-top">
+          <span class="kpi-label">אושרו – מוכנות לנשר</span>
+          <span class="kpi-icon-box kpi-icon-orange">${ICONS.download}</span>
+        </div>
+        <div class="kpi-nums">
+          <span class="kpi-big">${st.approved_ready}</span>
+          <span class="kpi-money">${money(approvedSum)}</span>
+        </div>
       </button>
-      <button class="stat-cell ${state.homeFilter === "completed" ? "active-filter" : ""}" onclick="toggleHomeFilter('completed')">
-        <div class="stat-label"><span class="dot dot-green"></span>כבר הועברו לנשר</div>
-        <div class="stat-value">${st.completed}</div>
+
+      <button class="kpi-tile ${state.homeFilter === "completed" ? "active-filter" : ""}" onclick="toggleHomeFilter('completed')">
+        <div class="kpi-top">
+          <span class="kpi-label">כבר הועברו לנשר</span>
+          <span class="kpi-icon-box kpi-icon-green">${ICONS.check}</span>
+        </div>
+        <div class="kpi-nums">
+          <span class="kpi-big">${st.completed}</span>
+          <span class="kpi-money">${money(doneSum)}</span>
+        </div>
       </button>
     </section>
 
@@ -357,7 +416,7 @@ function renderDocRow(d) {
 
   return `
     <div class="doc-row" onclick="setView('review', '${d.id}')">
-      <span class="sup-monogram">${esc(supInitial(d.extracted_supplier_name))}</span>
+      <span class="sup-monogram ${supToneClass(d.extracted_supplier_name)}">${esc(supInitial(d.extracted_supplier_name))}</span>
       <div style="min-width:0">
         <div class="doc-row-title">${esc(d.extracted_supplier_name || "ספק")}</div>
         <div class="doc-row-meta">
@@ -420,7 +479,7 @@ async function renderReview(root, docId, seq) {
     <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px">
       <div style="display:flex;align-items:center;gap:12px">
         <button class="btn btn-sm" onclick="setView('home')">${ICONS.arrowRight}<span>חזרה</span></button>
-        <span class="sup-monogram">${esc(supInitial(doc.extracted_supplier_name))}</span>
+        <span class="sup-monogram ${supToneClass(doc.extracted_supplier_name)}">${esc(supInitial(doc.extracted_supplier_name))}</span>
         <div>
           <div style="font-size:18px;font-weight:700;line-height:1.2">${esc(doc.extracted_supplier_name || "ספק")}</div>
           <div style="font-size:13px;color:var(--ink-muted)">
@@ -1073,7 +1132,7 @@ async function renderOrders(root, seq) {
       <div class="card">
         <div class="card-header">
           <div style="display:flex;align-items:center;gap:10px">
-            <span class="sup-monogram">${esc(supInitial(o.supplier_name))}</span>
+            <span class="sup-monogram ${supToneClass(o.supplier_name)}">${esc(supInitial(o.supplier_name))}</span>
             <div>
               <strong>${esc(o.supplier_name || "ספק")}</strong>
               <span class="badge badge-neutral ltr" style="margin-right:8px">${esc(o.order_number)}</span>
