@@ -302,12 +302,12 @@ async function renderHome(root, seq) {
             ${demos
               .map(
                 (d) => `
-              <button class="deck-item" onclick="runDemoScan('${d.id}')">
+              <button class="deck-item" ${!hasPerm("can_scan") ? 'disabled style="opacity:0.5;cursor:not-allowed"' : `onclick="runDemoScan('${d.id}')"`}>
                 <div>
                   <div class="deck-item-title">${d.name}</div>
                   <div class="deck-item-sub">${d.note}</div>
                 </div>
-                <span class="deck-arrow">סרוק ←</span>
+                <span class="deck-arrow">${hasPerm("can_scan") ? "סרוק ←" : "ללא הרשאה"}</span>
               </button>`
               )
               .join("")}
@@ -365,7 +365,7 @@ async function renderHome(root, seq) {
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           ${
-            st.approved_ready > 0
+            st.approved_ready > 0 && hasPerm("can_export_nesher")
               ? `<a class="btn btn-accent btn-sm" href="/api/exports/approved.csv" onclick="setTimeout(()=>render(), 700)">${ICONS.download}<span>הורד קובץ מרוכז לנשר (${st.approved_ready})</span></a>`
               : ""
           }
@@ -491,7 +491,7 @@ async function renderReview(root, docId, seq) {
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
         <span id="saveIndicator" style="font-size:12px;color:var(--success);font-weight:600;opacity:0;transition:opacity 0.2s">נשמר</span>
         ${
-          isStep3
+          isStep3 && hasPerm("can_approve")
             ? `<button class="btn btn-sm" onclick="reopenDoc('${doc.id}')">${ICONS.edit}<span>ערוך מחדש</span></button>`
             : ""
         }
@@ -777,12 +777,14 @@ function renderCompactMatchedRow(doc, ln) {
       <span class="num" style="font-weight:600">${ln.received_qty} יח׳</span>
       <span>${money(ln.unit_purchase_price)}</span>
       <span style="font-weight:600">${money(ln.approved_sale_price)}</span>
-      <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation(); toggleExpandLine('${ln.id}')">ערוך</button>
+      <button class="btn btn-ghost btn-sm" ${hasPerm("can_edit_lines") ? `onclick="event.stopPropagation(); toggleExpandLine('${ln.id}')"` : 'disabled style="opacity:0.4"'}>${hasPerm("can_edit_lines") ? "ערוך" : "צפייה"}</button>
     </div>
   `;
 }
 
 function renderExpandedPartCard(doc, ln, openOrders, canCollapse) {
+  const canEdit = hasPerm("can_edit_lines");
+  const disAttr = canEdit ? "" : "disabled";
   let cls = "";
   let issueHtml = "";
 
@@ -793,39 +795,44 @@ function renderExpandedPartCard(doc, ln, openOrders, canCollapse) {
     issueHtml = `
       <div class="issue-bar danger">
         <span>המחיר ${dir} לעומת ההזמנה (הזמנה: ${moneyPlain(ln.expected_purchase_price)}, תעודה: ${moneyPlain(ln.unit_purchase_price)})</span>
-        <button class="btn btn-sm" onclick="confirmLineOk('${doc.id}', '${ln.id}')">${ICONS.check}<span>אשר מחיר חדש</span></button>
+        ${canEdit ? `<button class="btn btn-sm" onclick="confirmLineOk('${doc.id}', '${ln.id}')">${ICONS.check}<span>אשר מחיר חדש</span></button>` : ""}
       </div>`;
   } else if (ln.match_status === "partial_qty") {
     cls = "is-warn";
     issueHtml = `
       <div class="issue-bar warning">
         <span>אספקה חלקית: התקבלו ${ln.received_qty} מתוך ${ln.ordered_qty} שהוזמנו</span>
-        <button class="btn btn-sm" onclick="confirmLineOk('${doc.id}', '${ln.id}')">${ICONS.check}<span>אשר כמות</span></button>
+        ${canEdit ? `<button class="btn btn-sm" onclick="confirmLineOk('${doc.id}', '${ln.id}')">${ICONS.check}<span>אשר כמות</span></button>` : ""}
       </div>`;
   } else if (ln.match_status === "qty_mismatch") {
     cls = "is-issue";
     issueHtml = `
       <div class="issue-bar danger">
         <span>הגיעה כמות גבוהה מההזמנה (${ln.received_qty} במקום ${ln.ordered_qty})</span>
-        <button class="btn btn-sm" onclick="confirmLineOk('${doc.id}', '${ln.id}')">${ICONS.check}<span>אשר כמות</span></button>
+        ${canEdit ? `<button class="btn btn-sm" onclick="confirmLineOk('${doc.id}', '${ln.id}')">${ICONS.check}<span>אשר כמות</span></button>` : ""}
       </div>`;
   } else if (ln.match_status === "unmatched_sku") {
     cls = "is-issue";
     issueHtml = `
       <div class="issue-bar danger" style="flex-direction:column;align-items:stretch">
         <div>מק"ט ספק חדש (<span class="ltr">${esc(ln.raw_sku)}</span>) — שייך לפריט המתאים מההזמנה:</div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-          <select class="select" style="flex:1;min-width:200px" id="pick-${ln.id}">
-            <option value="">בחר פריט מההזמנה הפתוחה...</option>
-            ${openOrders
-              .map(
-                (ol) =>
-                  `<option value="${esc(ol.internal_sku)}">${esc(ol.description)} (${esc(ol.internal_sku)})</option>`
-              )
-              .join("")}
-          </select>
-          <button class="btn btn-primary btn-sm" onclick="mapUnknownSku('${doc.id}', '${ln.id}')">שייך וזכור לפעם הבאה</button>
-        </div>
+        ${
+          canEdit
+            ? `
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <select class="select" style="flex:1;min-width:200px" id="pick-${ln.id}">
+              <option value="">בחר פריט מההזמנה הפתוחה...</option>
+              ${openOrders
+                .map(
+                  (ol) =>
+                    `<option value="${esc(ol.internal_sku)}">${esc(ol.description)} (${esc(ol.internal_sku)})</option>`
+                )
+                .join("")}
+            </select>
+            <button class="btn btn-primary btn-sm" onclick="mapUnknownSku('${doc.id}', '${ln.id}')">שייך וזכור לפעם הבאה</button>
+          </div>`
+            : `<div style="font-size:12px;font-weight:500">מצב צפייה בלבד – נדרשת הרשאת עריכה לשיוך מק"ט.</div>`
+        }
       </div>`;
   }
 
@@ -858,21 +865,21 @@ function renderExpandedPartCard(doc, ln, openOrders, canCollapse) {
         <div class="field">
           <label for="qty-${ln.id}">כמות שהגיעה</label>
           <div class="input-adorn">
-            <input type="number" step="any" id="qty-${ln.id}" value="${ln.received_qty}" onchange="autoSavePart('${doc.id}', '${ln.id}', '${skuEsc}')" />
+            <input type="number" step="any" id="qty-${ln.id}" value="${ln.received_qty}" ${disAttr} onchange="autoSavePart('${doc.id}', '${ln.id}', '${skuEsc}')" />
             <span class="input-unit">יח׳</span>
           </div>
         </div>
         <div class="field">
           <label for="buy-${ln.id}">מחיר קנייה</label>
           <div class="input-adorn">
-            <input type="number" step="0.01" id="buy-${ln.id}" value="${ln.unit_purchase_price}" onchange="autoSavePart('${doc.id}', '${ln.id}', '${skuEsc}')" />
+            <input type="number" step="0.01" id="buy-${ln.id}" value="${ln.unit_purchase_price}" ${disAttr} onchange="autoSavePart('${doc.id}', '${ln.id}', '${skuEsc}')" />
             <span class="input-unit">₪</span>
           </div>
         </div>
         <div class="field">
           <label for="sale-${ln.id}">מחיר מכירה ללקוח</label>
           <div class="input-adorn">
-            <input type="number" step="0.01" id="sale-${ln.id}" value="${ln.approved_sale_price ?? ln.suggested_sale_price ?? 0}" onchange="autoSavePart('${doc.id}', '${ln.id}', '${skuEsc}')" />
+            <input type="number" step="0.01" id="sale-${ln.id}" value="${ln.approved_sale_price ?? ln.suggested_sale_price ?? 0}" ${disAttr} onchange="autoSavePart('${doc.id}', '${ln.id}', '${skuEsc}')" />
             <span class="input-unit">₪</span>
           </div>
         </div>
@@ -1022,20 +1029,6 @@ async function reopenDoc(docId) {
   }
 }
 
-async function syncV2Demo(docId) {
-  setLoading(true, "שולח ישירות לנשר...", "מדמה שליחה לממשק נשר וקבלת אישור קליטה");
-  try {
-    await new Promise((r) => setTimeout(r, 600));
-    const res = await api(`/api/documents/${docId}/sync-v2-demo`, { method: "POST" });
-    showToast(`נקלט בנשר בהצלחה (מזהה ${res.nesher_ref_id})`, "success");
-    render();
-  } catch (err) {
-    showToast(err.message, "danger");
-  } finally {
-    setLoading(false);
-  }
-}
-
 // --- 3. ORDERS (V1 NESHER FILE IMPORT + COLUMN MAPPING + SWISS-GRID) ---
 
 const ORDER_MAP_FIELDS = [
@@ -1107,6 +1100,9 @@ async function renderOrders(root, seq) {
           <a class="btn btn-sm" href="/api/orders/sample.csv">${ICONS.download}<span>הורד קובץ דוגמה</span></a>
         </div>
 
+        ${
+          hasPerm("can_export_nesher")
+            ? `
         <div class="nesher-dropzone" id="ordersDropZone">
           <div style="margin-bottom:10px;color:var(--ink-secondary);font-weight:600">
             גרור לכאן קובץ Excel (.xlsx) או CSV שיוצא מנשר
@@ -1115,7 +1111,9 @@ async function renderOrders(root, seq) {
             ${ICONS.upload}<span>בחר קובץ הזמנות מנשר</span>
             <input type="file" id="ordersFileInput" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="display:none" />
           </label>
-        </div>
+        </div>`
+            : `<div class="notice notice-warning" style="margin-bottom:0">מצב צפייה בלבד – נדרשת הרשאת קבצי נשר להעלאת הזמנות.</div>`
+        }
       </div>`;
 
   root.innerHTML = `
@@ -1445,13 +1443,18 @@ async function renderSettings(root, seq) {
       </div>
     </div>
 
+    ${
+      canManageUsers
+        ? `
     <div class="card card-pad" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
       <div>
         <div style="font-weight:600;font-size:14px">איפוס נתוני הדגמה לפגישה עם לקוח</div>
         <div style="font-size:13px;color:var(--ink-muted)">מחזיר את המערכת ל-3 תעודות הדגמה נקיות ו-3 משתמשי ברירת מחדל.</div>
       </div>
       <button class="btn btn-sm" onclick="resetDemoData()">${ICONS.refresh}<span>אפס נתוני הדגמה</span></button>
-    </div>
+    </div>`
+        : ""
+    }
   `;
 }
 

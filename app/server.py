@@ -239,6 +239,11 @@ class MotoScanHandler(BaseHTTPRequestHandler):
             if path == "/api/users":
                 return self.handle_create_user()
             if path == "/api/demo/reset":
+                conn = get_conn()
+                if not self.require_perm(conn, "can_manage_users", "איפוס נתוני הדגמה"):
+                    conn.close()
+                    return
+                conn.close()
                 reset_db()
                 return self.send_json({"ok": True})
         except Exception as exc:
