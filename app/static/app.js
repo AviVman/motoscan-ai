@@ -15,6 +15,8 @@ const state = {
   currentUserId: localStorage.getItem("motoscan_user_id") || "00000000-0000-0000-0000-000000000010",
   currentUser: null,
   users: [],
+  googleEnabled: false,
+  googleClientId: "",
   renderSeq: 0,
 };
 
@@ -1587,17 +1589,175 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
-// --- Boot ---
+// --- Google Auth & Boot ---
 
-document.querySelectorAll(".nav-tab").forEach((b) => {
+const GOOGLE_G_SVG = `<svg width="20" height="20" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>`;
+
+function renderLoginScreen(authInfo) {
+  document.getElementById("appShell").classList.add("hidden");
+  const screen = document.getElementById("loginScreen");
+  screen.classList.remove("hidden");
+
+  const demoUsers = authInfo.demo_users || [];
+  screen.innerHTML = `
+    <div class="login-card">
+      <div class="login-head">
+        <div class="brand-mark">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 7V5a1 1 0 0 1 1-1h2"/><path d="M20 7V5a1 1 0 0 0-1-1h-2"/>
+            <path d="M4 17v2a1 1 0 0 0 1 1h2"/><path d="M20 17v2a1 1 0 0 1-1 1h-2"/>
+            <line x1="7" y1="12" x2="17" y2="12"/>
+          </svg>
+        </div>
+        <h1>כניסה ל-MotoScan</h1>
+        <p>מערכת קליטת תעודות משלוח וחלפים לנשר</p>
+      </div>
+
+      <div class="login-body">
+        ${
+          authInfo.google_enabled
+            ? `
+          <div id="googleBtnHost" class="google-btn-host"></div>
+          <p style="text-align:center;font-size:12.5px;color:var(--ink-muted);margin:0">
+            התחבר עם חשבון ה-Google המאושר שלך במוסך.
+          </p>`
+            : `
+          <button type="button" class="google-fake-btn" onclick="showGoogleSetupTip()">
+            ${GOOGLE_G_SVG}
+            <span>התחבר עם Google</span>
+          </button>
+          <div id="googleSetupHint" class="hidden" style="margin-top:10px;padding:10px 12px;border-radius:8px;background:var(--accent-bg);border:1px solid var(--accent-border);font-size:12.5px;color:var(--accent-hover)">
+            כדי להפעיל כניסת Google אמיתית, הגדר משתנה סביבה <strong class="ltr">GOOGLE_CLIENT_ID</strong> ב-Render. בינתיים אפשר להיכנס בלחיצה למטה במצב הדגמה.
+          </div>
+
+          <div class="login-divider"><span>או כניסת הדגמה מהירה לפי תפקיד</span></div>
+
+          <div class="demo-login-list">
+            ${demoUsers
+              .map(
+                (u) => `
+              <button type="button" class="demo-login-btn" onclick="demoLogin('${esc(u.id)}')">
+                <div>
+                  <div style="font-weight:700;font-size:14px">${esc(u.full_name)}</div>
+                  <div style="font-size:12px;color:var(--ink-muted)">${esc(ROLE_LABELS[u.role] || u.role)}</div>
+                </div>
+                <span style="color:var(--accent);font-weight:700;font-size:13px">כניסה ←</span>
+              </button>`
+              )
+              .join("")}
+          </div>`
+        }
+      </div>
+    </div>
+  `;
+
+  if (authInfo.google_enabled && authInfo.google_client_id) {
+    initGoogleSignInButton(authInfo.google_client_id);
+  }
+}
+
+function showGoogleSetupTip() {
+  document.getElementById("googleSetupHint")?.classList.remove("hidden");
+}
+
+function initGoogleSignInButton(clientId, retries = 15) {
+  if (window.google?.accounts?.id) {
+    window.google.accounts.id.initialize({
+      client_id: clientId,
+      callback: handleGoogleCredentialResponse,
+    });
+    const host = document.getElementById("googleBtnHost");
+    if (host) {
+      window.google.accounts.id.renderButton(host, {
+        theme: "outline",
+        size: "large",
+        width: 340,
+        text: "signin_with",
+        locale: "he",
+      });
+    }
+  } else if (retries > 0) {
+    setTimeout(() => initGoogleSignInButton(clientId, retries - 1), 250);
+  }
+}
+
+async function handleGoogleCredentialResponse(response) {
+  try {
+    setLoading(true, "מאמת חשבון Google...", "בודק הרשאות מול המוסך");
+    const res = await api("/api/auth/google", {
+      method: "POST",
+      body: JSON.stringify({ credential: response.credential }),
+    });
+    state.currentUser = res.user;
+    state.currentUserId = res.user.id;
+    localStorage.setItem("motoscan_user_id", res.user.id);
+    showToast(`ברוך הבא, ${res.user.full_name}`, "success");
+    enterAppShell();
+  } catch (err) {
+    showToast(err.message, "danger");
+  } finally {
+    setLoading(false);
+  }
+}
+
+async function demoLogin(userId) {
+  try {
+    const res = await api("/api/auth/demo-login", {
+      method: "POST",
+      body: JSON.stringify({ user_id: userId }),
+    });
+    state.currentUser = res.user;
+    state.currentUserId = res.user.id;
+    localStorage.setItem("motoscan_user_id", res.user.id);
+    showToast(`נכנסת בתור ${res.user.full_name}`, "success");
+    enterAppShell();
+  } catch (err) {
+    showToast(err.message, "danger");
+  }
+}
+
+async function logoutUser() {
+  try {
+    await api("/api/auth/logout", { method: "POST" });
+  } catch (_) {}
+  state.currentUser = null;
+  showToast("התנתקת מהמערכת");
+  await bootApp();
+}
+
+function enterAppShell() {
+  document.getElementById("loginScreen").classList.add("hidden");
+  document.getElementById("appShell").classList.remove("hidden");
+  // When Google Login is live, hide the demo role switcher dropdown (real session controls user)
+  const switcher = document.getElementById("userSwitcher");
+  if (switcher) switcher.classList.toggle("hidden", state.googleEnabled);
+  setView("home");
+}
+
+async function bootApp() {
+  try {
+    const auth = await api("/api/auth/me");
+    state.googleEnabled = Boolean(auth.google_enabled);
+    state.googleClientId = auth.google_client_id || "";
+    if (auth.authenticated && auth.user) {
+      state.currentUser = auth.user;
+      state.currentUserId = auth.user.id;
+      enterAppShell();
+    } else {
+      renderLoginScreen(auth);
+    }
+  } catch (err) {
+    showToast("שגיאת תקשורת מול השרת", "danger");
+  }
+}
+
+document.querySelectorAll(".nav-tab[data-view]").forEach((b) => {
   b.addEventListener("click", () => setView(b.dataset.view));
 });
 
-document.getElementById("userSwitcher")?.addEventListener("change", (e) => {
-  state.currentUserId = e.target.value;
-  localStorage.setItem("motoscan_user_id", state.currentUserId);
-  showToast("הוחלף משתמש פעיל — ההרשאות עודכנו", "success");
-  render();
+document.getElementById("userSwitcher")?.addEventListener("change", async (e) => {
+  const newUid = e.target.value;
+  await demoLogin(newUid);
 });
 
-setView("home");
+bootApp();

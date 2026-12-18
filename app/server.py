@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
 import base64
 import hashlib
+import hmac
 import json
 import mimetypes
 import os
 import sys
+import time
+import urllib.error
 import urllib.parse
+import urllib.request
 import uuid
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 # Ensure local imports resolve cleanly regardless of cwd
@@ -46,6 +51,50 @@ from services import (
 
 STATIC_DIR = os.path.join(APP_DIR, "static")
 PORT = int(os.environ.get("PORT", "8080"))
+GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
+SESSION_SECRET = os.environ.get("SESSION_SECRET", "motoscan-dev-session-secret").encode("utf-8")
+SESSION_COOKIE = "motoscan_session"
+SESSION_TTL_SECONDS = 60 * 60 * 24 * 7  # 7 days
+
+
+def sign_session_token(user_id: str) -> str:
+    exp = int(time.time()) + SESSION_TTL_SECONDS
+    payload = f"{user_id}.{exp}"
+    sig = hmac.new(SESSION_SECRET, payload.encode("utf-8"), hashlib.sha256).hexdigest()
+    return f"{payload}.{sig}"
+
+
+def verify_session_token(token: str | None) -> str | None:
+    if not token or token.count(".") != 2:
+        return None
+    user_id, exp_str, sig = token.split(".", 2)
+    if not exp_str.isdigit() or int(exp_str) < int(time.time()):
+        return None
+    expected = hmac.new(SESSION_SECRET, f"{user_id}.{exp_str}".encode("utf-8"), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(sig, expected):
+        return None
+    return user_id
+
+
+def verify_google_id_token(id_token: str) -> dict | None:
+    if not id_token or not GOOGLE_CLIENT_ID:
+        return None
+    url = "https://oauth2.googleapis.com/tokeninfo?id_token=" + urllib.parse.quote(id_token)
+    req = urllib.request.Request(url, method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            info = json.loads(resp.read().decode("utf-8"))
+        if info.get("aud") != GOOGLE_CLIENT_ID:
+            return None
+        if str(info.get("email_verified", "")).lower() != "true":
+            return None
+        return {
+            "email": str(info.get("email") or "").strip().lower(),
+            "name": str(info.get("name") or info.get("email") or "").strip(),
+            "picture": str(info.get("picture") or "").strip(),
+        }
+    except Exception:
+        return None
 
 
 def row_to_dict(row) -> dict:
@@ -58,12 +107,15 @@ class MotoScanHandler(BaseHTTPRequestHandler):
         sys.stdout.write(f"[MotoScan] {self.address_string()} - {format % args}\n")
         sys.stdout.flush()
 
-    def send_json(self, data: dict | list, status: int = 200) -> None:
+    def send_json(self, data: dict | list, status: int = 200, extra_headers: dict | None = None) -> None:
         raw = json.dumps(data, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(raw)))
         self.send_header("Cache-Control", "no-store")
+        if extra_headers:
+            for k, v in extra_headers.items():
+                self.send_header(k, v)
         self.end_headers()
         self.wfile.write(raw)
 
@@ -77,8 +129,30 @@ class MotoScanHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def get_session_user_id(self) -> str | None:
+        raw_cookie = self.headers.get("Cookie") or ""
+        if raw_cookie:
+            jar = SimpleCookie()
+            jar.load(raw_cookie)
+            if SESSION_COOKIE in jar:
+                uid = verify_session_token(jar[SESSION_COOKIE].value)
+                if uid:
+                    return uid
+        return None
+
+    def build_session_cookie_header(self, user_id: str | None) -> str:
+        is_https = (self.headers.get("X-Forwarded-Proto") or "").lower() == "https"
+        secure_flag = "; Secure" if is_https else ""
+        if user_id is None:
+            return f"{SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0{secure_flag}"
+        token = sign_session_token(user_id)
+        return f"{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESSION_TTL_SECONDS}{secure_flag}"
+
     def get_active_user(self, conn) -> dict:
-        req_uid = (self.headers.get("X-User-Id") or "").strip() or DEFAULT_USER_ID
+        session_uid = self.get_session_user_id()
+        # When Google Login is NOT enabled (Demo mode), allow X-User-Id header override for live role switching
+        header_uid = (self.headers.get("X-User-Id") or "").strip() if not GOOGLE_CLIENT_ID else ""
+        req_uid = header_uid or session_uid or DEFAULT_USER_ID
         row = conn.execute(
             "SELECT * FROM users WHERE id=? AND tenant_id=? AND is_active=1",
             (req_uid, DEFAULT_TENANT_ID),
@@ -154,9 +228,13 @@ class MotoScanHandler(BaseHTTPRequestHandler):
                 {
                     "ok": True,
                     "ai_mode": "gemini_live" if GEMINI_API_KEY else "demo_ready",
+                    "google_login_enabled": bool(GOOGLE_CLIENT_ID),
                     "model": GEMINI_MODEL,
                 }
             )
+
+        if path == "/api/auth/me":
+            return self.handle_auth_me()
 
         if path == "/api/dashboard":
             return self.handle_dashboard()
@@ -216,6 +294,12 @@ class MotoScanHandler(BaseHTTPRequestHandler):
         path = parsed.path
 
         try:
+            if path == "/api/auth/google":
+                return self.handle_auth_google()
+            if path == "/api/auth/demo-login":
+                return self.handle_auth_demo_login()
+            if path == "/api/auth/logout":
+                return self.handle_auth_logout()
             if path == "/api/documents/scan-demo":
                 return self.handle_scan_demo()
             if path == "/api/documents/upload":
@@ -281,6 +365,107 @@ class MotoScanHandler(BaseHTTPRequestHandler):
         if len(parts) == 3 and parts[0] == "api" and parts[1] == "users":
             return self.handle_delete_user(parts[2])
         return self.send_json({"error": "Not found"}, status=404)
+
+    # --- Auth Handlers ---
+
+    def handle_auth_me(self) -> None:
+        conn = get_conn()
+        session_uid = self.get_session_user_id()
+        users_list = self.list_users_clean(conn)
+        active_users = [u for u in users_list if u.get("is_active")]
+        user = None
+        if session_uid:
+            user = next((u for u in active_users if u["id"] == session_uid), None)
+        conn.close()
+        self.send_json(
+            {
+                "authenticated": user is not None,
+                "google_enabled": bool(GOOGLE_CLIENT_ID),
+                "google_client_id": GOOGLE_CLIENT_ID,
+                "user": user,
+                "demo_users": [
+                    {"id": u["id"], "full_name": u["full_name"], "role": u["role"], "email": u["email"]}
+                    for u in active_users
+                ],
+            }
+        )
+
+    def handle_auth_google(self) -> None:
+        if not GOOGLE_CLIENT_ID:
+            return self.send_json({"error": "התחברות Google טרם הוגדרה בשרת (חסר GOOGLE_CLIENT_ID)"}, status=400)
+        body = self.read_json_body()
+        credential = str(body.get("credential") or "").strip()
+        info = verify_google_id_token(credential)
+        if not info or not info.get("email"):
+            return self.send_json({"error": "אימות חשבון Google נכשל. נסה שוב."}, status=401)
+
+        email = info["email"]
+        conn = get_conn()
+        row = conn.execute(
+            "SELECT * FROM users WHERE tenant_id=? AND LOWER(email)=?",
+            (DEFAULT_TENANT_ID, email),
+        ).fetchone()
+
+        if row:
+            if not row["is_active"]:
+                conn.close()
+                return self.send_json({"error": "החשבון שלך הושבת במוסך. פנה למנהל המוסך."}, status=403)
+            uid = row["id"]
+            full_name = row["full_name"]
+        else:
+            # First real Google login bootstraps as admin if no Gmail user exists yet (so garage owner isn't locked out)
+            real_google_exists = conn.execute(
+                "SELECT COUNT(*) FROM users WHERE tenant_id=? AND email NOT LIKE '%@darom-moto.co.il' AND email NOT LIKE '%@garage.local'",
+                (DEFAULT_TENANT_ID,),
+            ).fetchone()[0]
+            if real_google_exists == 0:
+                uid = f"user-{uuid.uuid4().hex[:8]}"
+                full_name = info["name"]
+                conn.execute(
+                    "INSERT INTO users (id, tenant_id, full_name, email, role, permissions_json, is_active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (uid, DEFAULT_TENANT_ID, full_name, email, "admin", json.dumps(default_permissions_for_role("admin")), 1, now_iso()),
+                )
+            else:
+                conn.close()
+                return self.send_json(
+                    {"error": f"האימייל {email} עדיין לא מאושר במוסך. בקש ממנהל המוסך להוסיף אותך תחת הגדרות ← עובדים והרשאות."},
+                    status=403,
+                )
+
+        add_audit_log(conn, "auth", uid, "login_google", f"התחברות באמצעות Google ({email})", {"email": email}, user_name=full_name)
+        conn.commit()
+        user_obj = next((u for u in self.list_users_clean(conn) if u["id"] == uid), None)
+        conn.close()
+        self.send_json(
+            {"ok": True, "user": user_obj},
+            extra_headers={"Set-Cookie": self.build_session_cookie_header(uid)},
+        )
+
+    def handle_auth_demo_login(self) -> None:
+        body = self.read_json_body()
+        uid = str(body.get("user_id") or DEFAULT_USER_ID).strip()
+        conn = get_conn()
+        row = conn.execute(
+            "SELECT * FROM users WHERE id=? AND tenant_id=? AND is_active=1",
+            (uid, DEFAULT_TENANT_ID),
+        ).fetchone()
+        if not row:
+            conn.close()
+            return self.send_json({"error": "משתמש לא נמצא או מושבת"}, status=404)
+        add_audit_log(conn, "auth", uid, "login_demo", f"כניסה למערכת ({row['full_name']})", user_name=row["full_name"])
+        conn.commit()
+        user_obj = next((u for u in self.list_users_clean(conn) if u["id"] == uid), None)
+        conn.close()
+        self.send_json(
+            {"ok": True, "user": user_obj},
+            extra_headers={"Set-Cookie": self.build_session_cookie_header(uid)},
+        )
+
+    def handle_auth_logout(self) -> None:
+        self.send_json(
+            {"ok": True},
+            extra_headers={"Set-Cookie": self.build_session_cookie_header(None)},
+        )
 
     # --- Handlers ---
 
