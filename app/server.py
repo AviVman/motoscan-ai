@@ -1375,6 +1375,8 @@ class MotoScanHandler(BaseHTTPRequestHandler):
     def serve_static(self, path: str) -> None:
         if path in ("/privacy", "/privacy/"):
             rel = "privacy.html"
+        elif path in ("/explainer", "/explainer/"):
+            rel = "explainer.html"
         elif path in ("/", ""):
             rel = "index.html"
         else:

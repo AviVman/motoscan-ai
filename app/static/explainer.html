@@ -1,0 +1,1189 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MotoScan AI | סרטון הסברה אינטראקטיבי</title>
+  <link rel="icon" type="image/svg+xml" href="/logo.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans+Hebrew:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #0f1115;
+      --stage: #171a21;
+      --paper: #f7f5ef;
+      --ink: #131519;
+      --ink-muted: #525866;
+      --accent: #ea580c;
+      --accent-soft: #ffedd5;
+      --success: #15803d;
+      --success-bg: #dcfce7;
+      --danger: #b91c1c;
+      --danger-bg: #fee2e2;
+      --amber: #b45309;
+      --amber-bg: #fef3c7;
+      --border: #e5e2d8;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100vh;
+      background: radial-gradient(circle at 20% 10%, #1d222d 0%, #0d0f13 75%);
+      color: #f8fafc;
+      font-family: "IBM Plex Sans Hebrew", system-ui, -apple-system, sans-serif;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Top Chrome */
+    .top-bar {
+      max-width: 1180px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 16px 20px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      text-decoration: none;
+      color: #ffffff;
+    }
+
+    .brand img {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      display: block;
+    }
+
+    .brand-meta strong {
+      display: block;
+      font-size: 16px;
+      line-height: 1.15;
+    }
+
+    .brand-meta span {
+      display: block;
+      font-size: 12px;
+      color: #94a3b8;
+    }
+
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .pill-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: rgba(234, 88, 12, 0.16);
+      border: 1px solid rgba(234, 88, 12, 0.42);
+      color: #fdba74;
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+
+    .btn-top {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 14px;
+      border-radius: 10px;
+      border: 1px solid #2e3440;
+      background: #1c2029;
+      color: #f8fafc;
+      text-decoration: none;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+
+    .btn-top:hover {
+      background: #272d3a;
+      border-color: #475569;
+    }
+
+    /* Main Player Wrapper */
+    .player-wrap {
+      max-width: 1180px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 8px 20px 28px;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    /* 16:9 NotebookLM-Style Video Stage */
+    .video-frame {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      min-height: 430px;
+      background: var(--paper);
+      background-image: radial-gradient(rgba(19, 21, 25, 0.08) 1px, transparent 1px);
+      background-size: 20px 20px;
+      border-radius: 22px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 28px 70px rgba(0, 0, 0, 0.55);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      color: var(--ink);
+    }
+
+    .video-frame.dark-slide {
+      background: #131519;
+      background-image: radial-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px);
+      background-size: 22px 22px;
+      color: #f8fafc;
+    }
+
+    /* Subtle NotebookLM Top Slide Ribbon */
+    .slide-ribbon {
+      padding: 18px 28px 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      z-index: 2;
+    }
+
+    .chapter-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: rgba(234, 88, 12, 0.12);
+      color: var(--accent);
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .dark-slide .chapter-tag {
+      background: rgba(234, 88, 12, 0.22);
+      color: #fdba74;
+    }
+
+    .voice-wave {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      height: 22px;
+      padding: 0 10px;
+      border-radius: 999px;
+      background: rgba(19, 21, 25, 0.08);
+    }
+
+    .dark-slide .voice-wave {
+      background: rgba(255, 255, 255, 0.08);
+    }
+
+    .voice-wave span {
+      width: 3px;
+      height: 6px;
+      border-radius: 3px;
+      background: var(--accent);
+      transition: height 0.15s;
+    }
+
+    .voice-wave.speaking span {
+      animation: waveBar 0.75s ease-in-out infinite alternate;
+    }
+    .voice-wave.speaking span:nth-child(2) { animation-delay: 0.12s; }
+    .voice-wave.speaking span:nth-child(3) { animation-delay: 0.25s; }
+    .voice-wave.speaking span:nth-child(4) { animation-delay: 0.1s; }
+    .voice-wave.speaking span:nth-child(5) { animation-delay: 0.3s; }
+
+    @keyframes waveBar {
+      from { height: 5px; opacity: 0.55; }
+      to { height: 17px; opacity: 1; }
+    }
+
+    /* Slide Body */
+    .slide-content {
+      flex: 1;
+      padding: 18px 36px 96px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      animation: slideFade 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+
+    @keyframes slideFade {
+      from { opacity: 0; transform: translateY(14px) scale(0.99); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    .slide-grid {
+      width: 100%;
+      max-width: 1020px;
+      display: grid;
+      grid-template-columns: 1.05fr 0.95fr;
+      gap: 32px;
+      align-items: center;
+    }
+
+    .slide-center {
+      width: 100%;
+      max-width: 860px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .slide-h1 {
+      margin: 0;
+      font-size: clamp(28px, 3.6vw, 46px);
+      font-weight: 800;
+      line-height: 1.16;
+      letter-spacing: -0.02em;
+    }
+
+    .slide-h2 {
+      margin: 0 0 12px;
+      font-size: clamp(24px, 2.8vw, 36px);
+      font-weight: 800;
+      line-height: 1.2;
+      letter-spacing: -0.015em;
+    }
+
+    .slide-lead {
+      margin: 0;
+      font-size: clamp(15px, 1.55vw, 19px);
+      line-height: 1.55;
+      color: var(--ink-muted);
+    }
+
+    .dark-slide .slide-lead { color: #cbd5e1; }
+
+    .accent-text { color: var(--accent); }
+
+    /* Visual Cards & Mockups inside Slides */
+    .bullet-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 18px;
+    }
+
+    .bullet-card {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 12px 15px;
+      border-radius: 14px;
+      background: #ffffff;
+      border: 1px solid var(--border);
+      box-shadow: 0 4px 14px rgba(19, 21, 25, 0.05);
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .dark-slide .bullet-card {
+      background: #1d212a;
+      border-color: #2f3542;
+      color: #f8fafc;
+    }
+
+    .bullet-num {
+      width: 28px;
+      height: 28px;
+      border-radius: 9px;
+      background: var(--accent);
+      color: #ffffff;
+      font-weight: 800;
+      font-size: 14px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .mock-card {
+      background: #ffffff;
+      border: 1.5px solid var(--border);
+      border-radius: 18px;
+      padding: 20px;
+      box-shadow: 0 16px 38px rgba(19, 21, 25, 0.1);
+      color: var(--ink);
+    }
+
+    .dark-slide .mock-card {
+      background: #1b1f27;
+      border-color: #303746;
+      color: #f8fafc;
+    }
+
+    .steps-3 {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+      margin-top: 10px;
+    }
+
+    .step-box {
+      background: #ffffff;
+      border: 1.5px solid var(--border);
+      border-radius: 18px;
+      padding: 22px 18px;
+      text-align: center;
+      box-shadow: 0 10px 26px rgba(19, 21, 25, 0.07);
+    }
+
+    .step-circle {
+      width: 52px;
+      height: 52px;
+      border-radius: 15px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 22px;
+      font-weight: 800;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 12px;
+    }
+
+    .roadmap-cols {
+      width: 100%;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+      margin-top: 10px;
+    }
+
+    .roadmap-box {
+      border-radius: 18px;
+      padding: 22px;
+      text-align: right;
+    }
+
+    .roadmap-v1 {
+      background: #1f2430;
+      border: 2px solid var(--accent);
+    }
+
+    .roadmap-v2 {
+      background: #181c24;
+      border: 1.5px dashed #475569;
+    }
+
+    .mini-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .chip-red { background: var(--danger-bg); color: var(--danger); }
+    .chip-green { background: var(--success-bg); color: var(--success); }
+    .chip-amber { background: var(--amber-bg); color: var(--amber); }
+    .chip-orange { background: var(--accent-soft); color: var(--accent); }
+
+    .ltr { direction: ltr; unicode-bidi: embed; font-family: "IBM Plex Mono", monospace; }
+
+    /* Subtitles Bar (NotebookLM Caption Style) */
+    .subtitle-bar {
+      position: absolute;
+      bottom: 16px;
+      left: 24px;
+      right: 24px;
+      display: flex;
+      justify-content: center;
+      pointer-events: none;
+      z-index: 4;
+    }
+
+    .subtitle-pill {
+      max-width: 860px;
+      padding: 11px 20px;
+      border-radius: 14px;
+      background: rgba(15, 17, 21, 0.88);
+      backdrop-filter: blur(8px);
+      color: #ffffff;
+      font-size: clamp(14px, 1.45vw, 17px);
+      font-weight: 500;
+      line-height: 1.45;
+      text-align: center;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .subtitle-bar.hidden { display: none; }
+
+    /* Start Overlay (so browser allows speechSynthesis on first click) */
+    .start-overlay {
+      position: absolute;
+      inset: 0;
+      z-index: 10;
+      background: rgba(15, 17, 21, 0.72);
+      backdrop-filter: blur(5px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      text-align: center;
+      padding: 24px;
+      cursor: pointer;
+    }
+
+    .start-overlay.hidden { display: none; }
+
+    .big-play-btn {
+      width: 86px;
+      height: 86px;
+      border-radius: 999px;
+      border: none;
+      background: var(--accent);
+      color: #ffffff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 14px 36px rgba(234, 88, 12, 0.55);
+      cursor: pointer;
+      transition: transform 0.16s, background 0.16s;
+    }
+
+    .big-play-btn:hover {
+      transform: scale(1.07);
+      background: #c2410c;
+    }
+
+    /* Controls Dock */
+    .controls-dock {
+      background: #171a21;
+      border: 1px solid #2a303c;
+      border-radius: 16px;
+      padding: 14px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .progress-segments {
+      display: grid;
+      grid-template-columns: repeat(9, 1fr);
+      gap: 6px;
+    }
+
+    .seg-btn {
+      height: 8px;
+      border: none;
+      border-radius: 999px;
+      background: #2b313e;
+      cursor: pointer;
+      padding: 0;
+      overflow: hidden;
+      position: relative;
+      transition: background 0.15s;
+    }
+
+    .seg-btn:hover { background: #3f4759; }
+    .seg-btn.done { background: var(--accent); }
+    .seg-btn.active { background: #475569; }
+    .seg-btn.active::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: var(--accent);
+      width: var(--seg-progress, 35%);
+      transition: width 0.25s linear;
+    }
+
+    .controls-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .ctrl-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .ctrl-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 13px;
+      border-radius: 10px;
+      border: 1px solid #2e3440;
+      background: #222631;
+      color: #f8fafc;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.14s, border-color 0.14s;
+    }
+
+    .ctrl-btn:hover { background: #2c3240; border-color: #475569; }
+    .ctrl-btn.primary { background: var(--accent); border-color: var(--accent); color: #ffffff; }
+    .ctrl-btn.primary:hover { background: #c2410c; }
+    .ctrl-btn.active-toggle { border-color: var(--accent); color: #fdba74; }
+
+    .chapter-list {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+    }
+
+    .chap-pill {
+      flex: 0 0 auto;
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid #2a303c;
+      background: #14171d;
+      color: #94a3b8;
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.14s;
+    }
+
+    .chap-pill:hover { color: #f8fafc; border-color: #475569; }
+    .chap-pill.active {
+      background: rgba(234, 88, 12, 0.18);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+
+    @media (max-width: 860px) {
+      .video-frame { aspect-ratio: auto; min-height: 540px; }
+      .slide-grid, .steps-3, .roadmap-cols { grid-template-columns: 1fr; }
+      .slide-content { padding: 14px 18px 104px; }
+      .slide-ribbon { padding: 14px 18px 0; }
+    }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <a class="brand" href="/">
+      <img src="/logo.svg" alt="MotoScan" />
+      <div class="brand-meta">
+        <strong>MotoScan AI</strong>
+        <span>סרטון הסברה אינטראקטיבי · סגנון NotebookLM</span>
+      </div>
+    </a>
+    <div class="top-actions">
+      <span class="pill-badge" id="voiceStatusBadge">קריינות עברית מוכנה</span>
+      <a class="btn-top" href="/">חזרה למערכת ←</a>
+    </div>
+  </header>
+
+  <main class="player-wrap">
+    <section class="video-frame" id="videoFrame" aria-live="polite">
+      <div class="slide-ribbon">
+        <span class="chapter-tag" id="chapterTag">פרק 1 מתוך 9</span>
+        <div class="voice-wave" id="voiceWave" title="קריינות פעילה">
+          <span></span><span></span><span></span><span></span><span></span>
+        </div>
+      </div>
+
+      <div class="slide-content" id="slideContent"></div>
+
+      <div class="subtitle-bar" id="subtitleBar">
+        <div class="subtitle-pill" id="subtitleText"></div>
+      </div>
+
+      <!-- Initial Play Overlay -->
+      <div class="start-overlay" id="startOverlay" onclick="startPresentation()">
+        <button type="button" class="big-play-btn" aria-label="הפעל סרטון הסברה">
+          <svg width="36" height="36" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+        </button>
+        <div style="max-width:520px">
+          <h2 style="margin:0 0 6px;font-size:26px;font-weight:800;color:#ffffff">סקירת וידאו: MotoScan AI למוסך אופנועים</h2>
+          <p style="margin:0;font-size:15px;color:#cbd5e1">
+            לחץ להפעלת סרטון ההסברה עם קריינות בעברית, שקפים מונפשים, הדגמת שימוש ותוכנית הפיתוח (V1 ← V2).
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section class="controls-dock">
+      <div class="progress-segments" id="progressSegments"></div>
+
+      <div class="controls-row">
+        <div class="ctrl-group">
+          <button type="button" class="ctrl-btn primary" id="playPauseBtn" onclick="togglePlay()">▶ הפעל</button>
+          <button type="button" class="ctrl-btn" onclick="prevSlide()">→ הקודם</button>
+          <button type="button" class="ctrl-btn" onclick="nextSlide()">הבא ←</button>
+          <span id="slideCounter" style="font-size:13px;color:#94a3b8;font-weight:600;margin-right:4px">1 / 9</span>
+        </div>
+
+        <div class="ctrl-group">
+          <button type="button" class="ctrl-btn active-toggle" id="audioToggleBtn" onclick="toggleAudio()">🔊 קריינות: פעיל</button>
+          <button type="button" class="ctrl-btn active-toggle" id="subToggleBtn" onclick="toggleSubtitles()">CC כתוביות</button>
+          <button type="button" class="ctrl-btn" id="speedBtn" onclick="cycleSpeed()">מהירות 1.0x</button>
+          <button type="button" class="ctrl-btn" onclick="toggleFullscreen()">⛶ מסך מלא</button>
+        </div>
+      </div>
+
+      <div class="chapter-list" id="chapterList"></div>
+    </section>
+  </main>
+
+  <script>
+    const SLIDES = [
+      {
+        id: "intro",
+        shortTitle: "1. פתיחה",
+        tag: "פרק 1 · היכרות",
+        dark: true,
+        narration:
+          "שלום וברוכים הבאים ל-MotoScan AI. בנינו עוזר חכם למוסכי אופנועים בישראל שעובדים עם תוכנת נשר — כדי שתפסיקו להקליד תעודות משלוח בערב, ותקלטו כל משלוח חלפים בפחות מדקה.",
+        render: () => `
+          <div class="slide-center">
+            <img src="/logo.svg" width="84" height="84" alt="MotoScan" style="border-radius:20px;box-shadow:0 16px 40px rgba(234,88,12,0.4)" />
+            <h1 class="slide-h1">תעודות משלוח נכנסות ל<span class="accent-text">נשר</span> בדקה אחת</h1>
+            <p class="slide-lead" style="max-width:680px">
+              מצלמים מהטלפון, המערכת משווה אוטומטית מול ההזמנה הפתוחה בנשר, מסמנת רק חריגות, ומוציאה קובץ נקי לקליטה.
+            </p>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:8px">
+              <span class="mini-chip chip-orange">ללא הקלדה ידנית</span>
+              <span class="mini-chip chip-green">מותאם לתוכנת נשר</span>
+              <span class="mini-chip chip-amber">עובד מכל טלפון ומחשב</span>
+            </div>
+          </div>
+        `,
+      },
+      {
+        id: "problem",
+        shortTitle: "2. הבעיה היום",
+        tag: "פרק 2 · למה צריך את זה?",
+        dark: false,
+        narration:
+          "כל מוסך אופנועים מכיר את זה: מגיעים משלוחים ממטרו, עופר אבניר ואופנועית — ובסוף היום מישהו יושב להקליד שורה אחרי שורה לנשר. זה לוקח שעות, ובדרך קל לפספס עליית מחיר קטנה או חלק שחסר במשלוח.",
+        render: () => `
+          <div class="slide-grid">
+            <div>
+              <h2 class="slide-h2">איך נראית קליטת חלפים <span class="accent-text">היום</span>?</h2>
+              <p class="slide-lead">עבודה ידנית שחוזרת על עצמה כל יום ומבזבזת זמן יקר של מנהל המוסך והמחסנאי.</p>
+              <div class="bullet-stack">
+                <div class="bullet-card"><span class="bullet-num">1</span><span>הקלדה איטית של עשרות מק״טים, כמויות ומחירים לנשר</span></div>
+                <div class="bullet-card"><span class="bullet-num">2</span><span>ספקים משנים מחיר או שולחים חלק מהכמות — וקשה לשים לב</span></div>
+                <div class="bullet-card"><span class="bullet-num">3</span><span>קודים שונים אצל כל ספק שלא תמיד תואמים למק״ט הפנימי בנשר</span></div>
+              </div>
+            </div>
+            <div class="mock-card">
+              <div style="font-weight:800;font-size:15px;margin-bottom:12px;color:#525866">מה הולך לאיבוד בלי בקרה אוטומטית?</div>
+              <div style="display:flex;flex-direction:column;gap:10px">
+                <div style="padding:12px;border-radius:12px;background:#fee2e2;color:#991b1b;font-weight:700;display:flex;justify-content:space-between">
+                  <span>עליית מחיר שלא זוהתה</span><span class="ltr">+14 ₪ / יח׳</span>
+                </div>
+                <div style="padding:12px;border-radius:12px;background:#fef3c7;color:#92400e;font-weight:700;display:flex;justify-content:space-between">
+                  <span>כמות חלקית מהספק</span><span>הגיעו 4 מתוך 6</span>
+                </div>
+                <div style="padding:12px;border-radius:12px;background:#f3f4f6;color:#1f2937;font-weight:700;display:flex;justify-content:space-between">
+                  <span>זמן הקלדה בסוף יום</span><span>45–90 דקות</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        `,
+      },
+      {
+        id: "three-steps",
+        shortTitle: "3. איך זה עובד",
+        tag: "פרק 3 · פשוט כמו 1-2-3",
+        dark: false,
+        narration:
+          "תכננו את MotoScan שיהיה פשוט לשימוש ברמה שכל עובד חדש במוסך מבין אותו בעשר שניות. שלושה צעדים בלבד: מצלמים את התעודה, מאשרים רק מה שצריך לבדוק, ומעבירים לנשר.",
+        render: () => `
+          <div class="slide-center" style="max-width:980px">
+            <h2 class="slide-h2">3 צעדים פשוטים — <span class="accent-text">אפס סיבוך</span></h2>
+            <p class="slide-lead">מסך נקי בלי טבלאות מסובכות, עם הסברים קצרים בכל כפתור.</p>
+            <div class="steps-3">
+              <div class="step-box">
+                <div class="step-circle">1</div>
+                <div style="font-size:19px;font-weight:800;margin-bottom:6px">מצלמים תעודה</div>
+                <div style="font-size:14px;color:#525866">מצלמים מהטלפון או מעלים PDF — גם אם יש 3–5 עמודים.</div>
+              </div>
+              <div class="step-box">
+                <div class="step-circle">2</div>
+                <div style="font-size:19px;font-weight:800;margin-bottom:6px">בודקים רק חריגות</div>
+                <div style="font-size:14px;color:#525866">מה שתקין סגור וירוק. רק פער מחיר או כמות קופץ לעין.</div>
+              </div>
+              <div class="step-box">
+                <div class="step-circle">3</div>
+                <div style="font-size:19px;font-weight:800;margin-bottom:6px">מעבירים לנשר</div>
+                <div style="font-size:14px;color:#525866">מורידים קובץ אקסל מוכן לנשר או מעתיקים מהר שורה-שורה.</div>
+              </div>
+            </div>
+          </div>
+        `,
+      },
+      {
+        id: "nesher-sync",
+        shortTitle: "4. סנכרון נשר",
+        tag: "פרק 4 · שלב ראשון ביום העבודה",
+        dark: false,
+        narration:
+          "כדי שהמערכת תדע מול מה להשוות, מעלים פעם ביום את דוח ההזמנות הפתוחות מנשר — אקסל או CSV. המערכת מזהה את העמודות לבד, ואם עברו יותר מ-24 שעות בלי עדכון היא מתריעה לך להוריד דוח טרי מנשר ולסנכרן מחדש.",
+        render: () => `
+          <div class="slide-grid">
+            <div>
+              <h2 class="slide-h2">סנכרון הזמנות <span class="accent-text">מנשר</span> בלחיצה</h2>
+              <p class="slide-lead">פעם ביום מורידים דוח הזמנות פתוחות מנשר וגוררים למערכת.</p>
+              <div class="bullet-stack">
+                <div class="bullet-card"><span class="bullet-num">✓</span><span>קורא אוטומטית קבצי Excel (.xlsx) ו-CSV בעברית</span></div>
+                <div class="bullet-card"><span class="bullet-num">✓</span><span>התראה חכמה אחרי 24 שעות כדי שהמחירים תמיד יהיו עדכניים</span></div>
+                <div class="bullet-card"><span class="bullet-num">✓</span><span>מרענן אוטומטית את כל התעודות הפתוחות מול הדוח החדש</span></div>
+              </div>
+            </div>
+            <div class="mock-card">
+              <div style="padding:12px 14px;border-radius:12px;background:#fffbeb;border:1.5px solid #f59e0b;color:#78350f;margin-bottom:14px">
+                <div style="font-weight:800;font-size:14px">התראת עדכניות (24 שעות)</div>
+                <div style="font-size:12.5px;margin-top:3px">המידע מנשר ישן — העלה דוח חדש מנשר כדי לסנכרן מחדש.</div>
+              </div>
+              <div style="padding:16px;border-radius:12px;border:2px dashed #ea580c;background:#fff7ed;text-align:center">
+                <div style="font-weight:800;color:#c2410c;font-size:15px">גרור לכאן קובץ Excel מנשר</div>
+                <div style="font-size:12.5px;color:#9a3412;margin-top:4px">זיהוי עמודות אוטומטי: הזמנה · ספק · מק״ט · כמות · מחיר</div>
+              </div>
+            </div>
+          </div>
+        `,
+      },
+      {
+        id: "multipage",
+        shortTitle: "5. צילום רב-עמודים",
+        tag: "פרק 5 · גם תעודות ארוכות",
+        dark: false,
+        narration:
+          "הגיע משלוח גדול עם תעודה של שלושה או חמישה דפים? אין בעיה. מצלמים את עמוד 1, לוחצים הוסף עוד דף, מצלמים את עמוד 2 ו-3, והבינה המלאכותית מאחדת את כל העמודים לתעודה אחת מסודרת — תוך שמירה מלאה של כל הצילומים המקוריים בארכיון.",
+        render: () => `
+          <div class="slide-grid">
+            <div>
+              <h2 class="slide-h2">צילום <span class="accent-text">רב-עמודים</span> + ארכיון מקורי</h2>
+              <p class="slide-lead">תומך בתמונות מהטלפון ובקובצי PDF מרובי עמודים עד 12 דפים לתעודה.</p>
+              <div class="bullet-stack">
+                <div class="bullet-card"><span class="bullet-num">1</span><span>מצלמים עמוד אחר עמוד ורואים תצוגה מקדימה ברורה</span></div>
+                <div class="bullet-card"><span class="bullet-num">2</span><span>ה-AI קורא את כל הדפים יחד ומאחד לרשימת פריטים אחת</span></div>
+                <div class="bullet-card"><span class="bullet-num">3</span><span>כל הצילומים נשמרים בארכיון עם מדפדף עמודים נוח</span></div>
+              </div>
+            </div>
+            <div class="mock-card" style="background:#171a21;border-color:#2e3440;color:#ffffff">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;font-size:13px;color:#cbd5e1">
+                <strong>העמודים של התעודה</strong>
+                <span class="mini-chip chip-orange">3 עמודים</span>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px">
+                <div style="background:#262b36;border:2px solid #ea580c;border-radius:10px;padding:18px 8px;text-align:center">
+                  <div style="font-size:12px;color:#fdba74;font-weight:700">עמוד 1</div>
+                  <div style="font-size:11px;color:#94a3b8;margin-top:4px">שורות 1–8</div>
+                </div>
+                <div style="background:#262b36;border:1px solid #3f4759;border-radius:10px;padding:18px 8px;text-align:center">
+                  <div style="font-size:12px;color:#e2e8f0;font-weight:700">עמוד 2</div>
+                  <div style="font-size:11px;color:#94a3b8;margin-top:4px">שורות 9–16</div>
+                </div>
+                <div style="background:#262b36;border:1px solid #3f4759;border-radius:10px;padding:18px 8px;text-align:center">
+                  <div style="font-size:12px;color:#e2e8f0;font-weight:700">עמוד 3</div>
+                  <div style="font-size:11px;color:#94a3b8;margin-top:4px">סיכום ומע״מ</div>
+                </div>
+              </div>
+              <div style="margin-top:12px;padding:10px;border-radius:10px;background:#ea580c;text-align:center;font-weight:800;font-size:14px">
+                ✓ פענח תעודה (3 עמודים)
+              </div>
+            </div>
+          </div>
+        `,
+      },
+      {
+        id: "review-ai",
+        shortTitle: "6. בדיקה ולימוד מק״טים",
+        tag: "פרק 6 · מנוע ההתאמה החכם",
+        dark: false,
+        narration:
+          "במסך הבדיקה אתה רואה את הצילום המקורי ליד הפריטים. כל מה שתואם להזמנה מסומן ירוק וסגור. אם הספק העלה מחיר או שלח פחות חלקים — זה קופץ ברור ומאשרים בלחיצה. ואם הופיע קוד חדש של ספק — בוחרים פעם אחת איזה חלק זה בנשר, והמערכת זוכרת את זה לתמיד.",
+        render: () => `
+          <div class="slide-grid">
+            <div>
+              <h2 class="slide-h2">מתמקדים רק ב<span class="accent-text">חריגות</span> — והמערכת לומדת</h2>
+              <p class="slide-lead">כל שורה נבדקת אוטומטית מול ההזמנה ומחשבת גם מחיר מכירה מומלץ ללקוח.</p>
+              <div class="bullet-stack">
+                <div class="bullet-card"><span class="bullet-num">₪</span><span>השוואת מחיר ברורה: בהזמנה 148 ₪ ← בתעודה 162 ₪</span></div>
+                <div class="bullet-card"><span class="bullet-num">★</span><span>זיכרון מק״טים לומד לכל ספק — מלמדים פעם אחת בלבד</span></div>
+                <div class="bullet-card"><span class="bullet-num">✓</span><span>כללי תמחור אוטומטיים עם עיגול מחיר ושמירת מחירון</span></div>
+              </div>
+            </div>
+            <div class="mock-card">
+              <div style="padding:12px;border-radius:12px;background:#fee2e2;border-right:4px solid #dc2626;margin-bottom:10px">
+                <div style="font-weight:800;font-size:14px;color:#991b1b">רפידות בלם קדמיות ימאהה</div>
+                <div style="font-size:13px;color:#7f1d1d;margin-top:4px">המחיר עלה ב-14 ₪ · בהזמנה 148 ₪ ← בתעודה 162 ₪</div>
+                <div style="margin-top:8px"><span class="mini-chip chip-orange" style="background:#ea580c;color:#fff">✓ מאשר מחיר חדש</span></div>
+              </div>
+              <div style="padding:12px;border-radius:12px;background:#dcfce7;border-right:4px solid #16a34a">
+                <div style="font-weight:800;font-size:14px;color:#166534">✓ 8 פריטים נוספים תואמים ב-100% להזמנה</div>
+                <div style="font-size:12.5px;color:#15803d;margin-top:2px">אין צורך לגעת — כבר מוכנים להעברה לנשר</div>
+              </div>
+            </div>
+          </div>
+        `,
+      },
+      {
+        id: "export",
+        shortTitle: "7. העברה לנשר",
+        tag: "פרק 7 · ייצוא נקי",
+        dark: false,
+        narration:
+          "ברגע שלחצת אישור סופי, התעודה מוכנה לנשר בשתי דרכים לבחירתך: הורדת קובץ אקסל בעברית נקייה ליבוא ישיר, או מצב העתקה מהירה שורה-שורה עם כפתורי העתק וסימון וי — למקרה שבמחשב הספציפי מקלידים ישירות לנשר.",
+        render: () => `
+          <div class="slide-center" style="max-width:920px">
+            <h2 class="slide-h2">אושר? <span class="accent-text">מעבירים לנשר</span> בדרך שנוחה לך</h2>
+            <p class="slide-lead">כולל תמיכה מלאה בעברית תקנית וגם בקידוד ישן (Windows-1255) למחשבים ותיקים.</p>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:18px;width:100%;margin-top:10px">
+              <div class="mock-card" style="text-align:right">
+                <span class="mini-chip chip-green" style="margin-bottom:10px">מומלץ · הכי מהיר</span>
+                <div style="font-size:20px;font-weight:800;margin-bottom:6px">הורד קובץ Excel לנשר</div>
+                <div style="font-size:14px;color:#525866">קובץ מסודר בעברית נקייה עם מק״ט פנימי, כמות, מחיר קנייה ומחיר מכירה — כולל הורדה מרוכזת של כל התעודות שאושרו.</div>
+              </div>
+              <div class="mock-card" style="text-align:right">
+                <span class="mini-chip chip-amber" style="margin-bottom:10px">גיבוי ידני מהיר</span>
+                <div style="font-size:20px;font-weight:800;margin-bottom:6px">רשימת העתקה שורה-שורה</div>
+                <div style="font-size:14px;color:#525866">כפתור ״העתק״ ליד כל מק״ט ומחיר וסימון וי על כל שורה שהוזנה, כדי שלא תתבלבל לעולם.</div>
+              </div>
+            </div>
+          </div>
+        `,
+      },
+      {
+        id: "security",
+        shortTitle: "8. הרשאות וצוות",
+        tag: "פרק 8 · סדר ואבטחה במוסך",
+        dark: false,
+        narration:
+          "כל עובד נכנס בקלות עם חשבון ה-Google שלו, ומנהל המוסך קובע בדיוק מי יכול לעשות מה: המחסנאי מצלם ובודק כמויות, מנהל המוסך נותן אישור סופי, והנהלת החשבונות רק צופה ומורידה קבצים — עם יומן מעקב מלא לכל פעולה.",
+        render: () => `
+          <div class="slide-center" style="max-width:960px">
+            <h2 class="slide-h2">כניסה עם <span class="accent-text">Google</span> והרשאות לכל עובד</h2>
+            <p class="slide-lead">שליטה מלאה למנהל המוסך — בלי סיסמאות לשכוח ובלי טעויות.</p>
+            <div class="steps-3">
+              <div class="step-box">
+                <span class="mini-chip chip-orange" style="margin-bottom:10px">מנהל מוסך</span>
+                <div style="font-size:17px;font-weight:800;margin-bottom:6px">שליטה מלאה</div>
+                <div style="font-size:13.5px;color:#525866">אישור תעודות, כללי תמחור, ייצוא לנשר וניהול הרשאות עובדים.</div>
+              </div>
+              <div class="step-box">
+                <span class="mini-chip chip-amber" style="margin-bottom:10px">מחסנאי</span>
+                <div style="font-size:17px;font-weight:800;margin-bottom:6px">צילום ובדיקה</div>
+                <div style="font-size:13.5px;color:#525866">מצלם תעודות ומעדכן כמויות שהגיעו — בלי לשנות תמחור או לאשר סופית.</div>
+              </div>
+              <div class="step-box">
+                <span class="mini-chip chip-green" style="margin-bottom:10px">הנהלת חשבונות</span>
+                <div style="font-size:17px;font-weight:800;margin-bottom:6px">צפייה וייצוא</div>
+                <div style="font-size:13.5px;color:#525866">צופה בצילומים המקוריים ומורידה קבצים מאושרים בלבד.</div>
+              </div>
+            </div>
+          </div>
+        `,
+      },
+      {
+        id: "roadmap",
+        shortTitle: "9. מה מתוכנן (V1←V2)",
+        tag: "פרק 9 · תוכנית הפיתוח",
+        dark: true,
+        narration:
+          "ולסיום — מה מתוכנן קדימה? גרסה 1 כבר חיה ועובדת היום עם קבצי נשר, צילום רב-עמודים, לימוד מק״טים והרשאות. בגרסה 2 נוסיף חיבור אוטומטי ישיר לנשר בלי קבצים, דוחות חכמים על עליות מחירים של ספקים, ותמיכה בריבוי סניפים. מוכנים לנסות על תעודה אמיתית?",
+        render: () => `
+          <div class="slide-center" style="max-width:980px">
+            <h2 class="slide-h2">מפת הדרכים: <span class="accent-text">V1 חי היום</span> ← V2 בעתיד</h2>
+            <div class="roadmap-cols">
+              <div class="roadmap-box roadmap-v1">
+                <span class="mini-chip chip-orange" style="margin-bottom:12px">גרסה V1 · זמינה עכשיו</span>
+                <div style="font-size:20px;font-weight:800;margin-bottom:12px">עבודה מלאה עם קבצי נשר</div>
+                <div style="display:flex;flex-direction:column;gap:8px;font-size:14.5px;color:#e2e8f0">
+                  <div>✓ סנכרון הזמנות Excel / CSV מנשר + התראת 24 שעות</div>
+                  <div>✓ צילום רב-עמודים ו-PDF + פענוח AI מאוחד</div>
+                  <div>✓ איתור פערי מחיר וכמות + לימוד מק״טים אוטומטי</div>
+                  <div>✓ ייצוא נקי לנשר, הרשאות צוות וכניסת Google</div>
+                </div>
+              </div>
+              <div class="roadmap-box roadmap-v2">
+                <span class="mini-chip chip-green" style="margin-bottom:12px">גרסה V2 · השלב הבא</span>
+                <div style="font-size:20px;font-weight:800;margin-bottom:12px">אוטומציה מלאה ותובנות</div>
+                <div style="display:flex;flex-direction:column;gap:8px;font-size:14.5px;color:#cbd5e1">
+                  <div>→ חיבור ישיר אוטומטי לנשר (API) ללא קבצים</div>
+                  <div>→ התראות חכמות על ספקים שמעלים מחירים לאורך זמן</div>
+                  <div>→ קליטה אוטומטית של חשבוניות ישירות ממייל הספק</div>
+                  <div>→ ניהול מספר סניפים ודוחות רווחיות חלפים</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        `,
+      },
+    ];
+
+    let currentIdx = 0;
+    let isPlaying = false;
+    let audioEnabled = true;
+    let showSubtitles = true;
+    let speechRate = 1.0;
+    let heVoice = null;
+    let fallbackTimer = null;
+    let progressTimer = null;
+
+    function pickHebrewVoice() {
+      if (!("speechSynthesis" in window)) return null;
+      const voices = window.speechSynthesis.getVoices() || [];
+      const heVoices = voices.filter((v) => (v.lang || "").toLowerCase().startsWith("he") || (v.lang || "").toLowerCase().startsWith("iw"));
+      if (!heVoices.length) return null;
+      // Prefer natural Microsoft / Google Hebrew voices if available
+      return (
+        heVoices.find((v) => /google|hila|avri|natural|online/i.test(v.name)) ||
+        heVoices[0]
+      );
+    }
+
+    function updateVoiceBadge() {
+      heVoice = pickHebrewVoice();
+      const badge = document.getElementById("voiceStatusBadge");
+      if (!badge) return;
+      if (heVoice) {
+        badge.textContent = `קריינות עברית: ${heVoice.name.split(" ").slice(0, 2).join(" ")}`;
+      } else if ("speechSynthesis" in window) {
+        badge.textContent = "מצב קריינות + כתוביות עברית";
+      } else {
+        badge.textContent = "מצב שקפים מונפשים + כתוביות";
+      }
+    }
+
+    if ("speechSynthesis" in window) {
+      updateVoiceBadge();
+      window.speechSynthesis.onvoiceschanged = updateVoiceBadge;
+    }
+
+    function buildChrome() {
+      const segs = document.getElementById("progressSegments");
+      segs.innerHTML = SLIDES.map(
+        (s, i) => `<button type="button" class="seg-btn" id="seg-${i}" title="${s.shortTitle}" onclick="goToSlide(${i}, true)"></button>`
+      ).join("");
+
+      const chaps = document.getElementById("chapterList");
+      chaps.innerHTML = SLIDES.map(
+        (s, i) => `<button type="button" class="chap-pill" id="chap-${i}" onclick="goToSlide(${i}, true)">${s.shortTitle}</button>`
+      ).join("");
+    }
+
+    function clearTimersAndSpeech() {
+      if (fallbackTimer) {
+        clearTimeout(fallbackTimer);
+        fallbackTimer = null;
+      }
+      if (progressTimer) {
+        clearInterval(progressTimer);
+        progressTimer = null;
+      }
+      if ("speechSynthesis" in window) {
+        try { window.speechSynthesis.cancel(); } catch (_) {}
+      }
+      document.getElementById("voiceWave")?.classList.remove("speaking");
+    }
+
+    function renderSlide(idx) {
+      const slide = SLIDES[idx];
+      const frame = document.getElementById("videoFrame");
+      frame.classList.toggle("dark-slide", Boolean(slide.dark));
+      document.getElementById("chapterTag").textContent = slide.tag;
+      document.getElementById("slideContent").innerHTML = slide.render();
+      document.getElementById("subtitleText").textContent = slide.narration;
+      document.getElementById("slideCounter").textContent = `${idx + 1} / ${SLIDES.length}`;
+
+      SLIDES.forEach((_, i) => {
+        const seg = document.getElementById(`seg-${i}`);
+        const chap = document.getElementById(`chap-${i}`);
+        if (seg) {
+          seg.classList.toggle("done", i < idx);
+          seg.classList.toggle("active", i === idx);
+          seg.style.setProperty("--seg-progress", i < idx ? "100%" : "0%");
+        }
+        if (chap) chap.classList.toggle("active", i === idx);
+      });
+    }
+
+    function startSegmentProgress(estMs) {
+      const start = Date.now();
+      const seg = document.getElementById(`seg-${currentIdx}`);
+      progressTimer = setInterval(() => {
+        const pct = Math.min(98, Math.round(((Date.now() - start) / estMs) * 100));
+        if (seg) seg.style.setProperty("--seg-progress", `${pct}%`);
+      }, 150);
+    }
+
+    function speakCurrentSlide() {
+      clearTimersAndSpeech();
+      const slide = SLIDES[currentIdx];
+      const wordCount = slide.narration.split(/\s+/).length;
+      const estMs = Math.max(6500, Math.round((wordCount * 420) / speechRate));
+      startSegmentProgress(estMs);
+
+      const advanceAfter = () => {
+        const seg = document.getElementById(`seg-${currentIdx}`);
+        if (seg) seg.style.setProperty("--seg-progress", "100%");
+        if (!isPlaying) return;
+        if (currentIdx < SLIDES.length - 1) {
+          currentIdx += 1;
+          renderSlide(currentIdx);
+          speakCurrentSlide();
+        } else {
+          isPlaying = false;
+          updatePlayButton();
+          clearTimersAndSpeech();
+        }
+      };
+
+      if (audioEnabled && "speechSynthesis" in window) {
+        const utter = new SpeechSynthesisUtterance(slide.narration);
+        utter.lang = "he-IL";
+        utter.rate = speechRate;
+        if (heVoice) utter.voice = heVoice;
+        let finished = false;
+        utter.onstart = () => {
+          document.getElementById("voiceWave")?.classList.add("speaking");
+        };
+        utter.onend = () => {
+          if (finished) return;
+          finished = true;
+          document.getElementById("voiceWave")?.classList.remove("speaking");
+          fallbackTimer = setTimeout(advanceAfter, 650);
+        };
+        utter.onerror = () => {
+          if (finished) return;
+          finished = true;
+          document.getElementById("voiceWave")?.classList.remove("speaking");
+          fallbackTimer = setTimeout(advanceAfter, estMs);
+        };
+        try {
+          window.speechSynthesis.speak(utter);
+          // Safety timer in case browser blocks speechSynthesis silently
+          fallbackTimer = setTimeout(() => {
+            if (!finished && !window.speechSynthesis.speaking) {
+              finished = true;
+              advanceAfter();
+            }
+          }, estMs + 4000);
+          return;
+        } catch (_) {}
+      }
+
+      fallbackTimer = setTimeout(advanceAfter, estMs);
+    }
+
+    function updatePlayButton() {
+      const btn = document.getElementById("playPauseBtn");
+      btn.textContent = isPlaying ? "⏸ השהה" : "▶ הפעל";
+    }
+
+    function startPresentation() {
+      document.getElementById("startOverlay").classList.add("hidden");
+      isPlaying = true;
+      updatePlayButton();
+      renderSlide(currentIdx);
+      speakCurrentSlide();
+    }
+
+    function togglePlay() {
+      document.getElementById("startOverlay").classList.add("hidden");
+      isPlaying = !isPlaying;
+      updatePlayButton();
+      if (isPlaying) {
+        if (currentIdx === SLIDES.length - 1) currentIdx = 0;
+        renderSlide(currentIdx);
+        speakCurrentSlide();
+      } else {
+        clearTimersAndSpeech();
+      }
+    }
+
+    function goToSlide(idx, autoPlay = false) {
+      document.getElementById("startOverlay").classList.add("hidden");
+      currentIdx = Math.max(0, Math.min(SLIDES.length - 1, idx));
+      renderSlide(currentIdx);
+      if (autoPlay) isPlaying = true;
+      updatePlayButton();
+      if (isPlaying) speakCurrentSlide();
+      else clearTimersAndSpeech();
+    }
+
+    function nextSlide() {
+      if (currentIdx < SLIDES.length - 1) goToSlide(currentIdx + 1, isPlaying);
+    }
+
+    function prevSlide() {
+      if (currentIdx > 0) goToSlide(currentIdx - 1, isPlaying);
+    }
+
+    function toggleAudio() {
+      audioEnabled = !audioEnabled;
+      const btn = document.getElementById("audioToggleBtn");
+      btn.textContent = audioEnabled ? "🔊 קריינות: פעיל" : "🔇 קריינות: מושתק";
+      btn.classList.toggle("active-toggle", audioEnabled);
+      if (isPlaying) speakCurrentSlide();
+    }
+
+    function toggleSubtitles() {
+      showSubtitles = !showSubtitles;
+      document.getElementById("subtitleBar").classList.toggle("hidden", !showSubtitles);
+      document.getElementById("subToggleBtn").classList.toggle("active-toggle", showSubtitles);
+    }
+
+    function cycleSpeed() {
+      const speeds = [0.9, 1.0, 1.15, 1.3];
+      const next = speeds[(speeds.indexOf(speechRate) + 1) % speeds.length];
+      speechRate = next;
+      document.getElementById("speedBtn").textContent = `מהירות ${speechRate.toFixed(1)}x`;
+      if (isPlaying) speakCurrentSlide();
+    }
+
+    function toggleFullscreen() {
+      const frame = document.getElementById("videoFrame");
+      if (!document.fullscreenElement) frame.requestFullscreen?.();
+      else document.exitFullscreen?.();
+    }
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === " ") { e.preventDefault(); togglePlay(); }
+      else if (e.key === "ArrowLeft") nextSlide();
+      else if (e.key === "ArrowRight") prevSlide();
+    });
+
+    buildChrome();
+    renderSlide(0);
+  </script>
+</body>
+</html>
