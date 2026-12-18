@@ -209,7 +209,12 @@ async function render() {
   }
 }
 
-// --- 1. HOME ---
+const ART = {
+  scanTile: `<svg width="42" height="42" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 15V10a2 2 0 0 1 2-2h5"/><path d="M40 15V10a2 2 0 0 0-2-2h-5"/><path d="M8 33v5a2 2 0 0 0 2 2h5"/><path d="M40 33v5a2 2 0 0 1-2 2h-5"/><rect x="14" y="14" width="20" height="20" rx="3" stroke-opacity="0.75"/><line x1="10" y1="24" x2="38" y2="24" stroke-width="2.8"/></svg>`,
+  nesherTile: `<svg width="42" height="42" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M28 8H14a4 4 0 0 0-4 4v24a4 4 0 0 0 4 4h20a4 4 0 0 0 4-4V18L28 8Z"/><path d="M28 8v10h10"/><path d="M18 27h12"/><path d="M18 33h8"/><path d="M24 21v12" stroke-opacity="0.5"/></svg>`,
+};
+
+// --- 1. HOME (v4: 2 Giant Tactile Actions + Clean Card Inbox) ---
 
 async function renderHome(root, seq) {
   const data = await api("/api/dashboard");
@@ -220,19 +225,14 @@ async function renderHome(root, seq) {
   document.getElementById("navGarageName").textContent = data.tenant.name;
   const st = data.stats;
 
+  const firstName = (state.currentUser?.full_name || "שלום").split(" ")[0];
   const demos = [
-    { id: "metro_mixed", name: "מטרו מוטור", note: "פער מחיר, כמות חלקית ומק\"ט חדש" },
-    { id: "avnir_clean", name: "עופר אבניר", note: "חשבונית נקייה בהתאמה מלאה להזמנה" },
-    { id: "ofnoit_extra", name: "אופנועית סחר", note: "תעודת משלוח כולל שורת דמי משלוח" },
+    { id: "metro_mixed", name: "מטרו מוטור", dot: "#1e3a8a" },
+    { id: "avnir_clean", name: "עופר אבניר", dot: "#0f766e" },
+    { id: "ofnoit_extra", name: "אופנועית סחר", dot: "#9f1239" },
   ];
 
-  // Apply clickable KPI filter
   const allDocs = data.recent_documents || [];
-  const pendingSum = allDocs.filter((d) => ["has_exceptions", "needs_review"].includes(d.status)).reduce((s, d) => s + Number(d.calculated_total || 0), 0);
-  const approvedSum = allDocs.filter((d) => d.status === "approved").reduce((s, d) => s + Number(d.calculated_total || 0), 0);
-  const doneSum = allDocs.filter((d) => ["exported", "synced_to_nesher"].includes(d.status)).reduce((s, d) => s + Number(d.calculated_total || 0), 0);
-  const totalCount = Math.max(1, st.pending_review + st.approved_ready + st.completed);
-
   const filteredDocs = allDocs.filter((d) => {
     if (state.homeFilter === "pending") return ["has_exceptions", "needs_review"].includes(d.status);
     if (state.homeFilter === "approved") return d.status === "approved";
@@ -240,160 +240,86 @@ async function renderHome(root, seq) {
     return true;
   });
 
-  const filterTitle =
-    state.homeFilter === "pending"
-      ? "תעודות הממתינות לבדיקה"
-      : state.homeFilter === "approved"
-      ? "תעודות שאושרו ומוכנות לנשר"
-      : state.homeFilter === "completed"
-      ? "תעודות שכבר הועברו לנשר"
-      : "תעודות אחרונות";
+  const canScan = hasPerm("can_scan");
+  const canNesher = hasPerm("can_export_nesher");
 
   root.innerHTML = `
-    <!-- Command Center Hero (Shopmonkey + Ramp Inspired) -->
-    <section class="command-hero" id="heroDropZone">
-      <div class="command-grid">
-        <div class="command-right">
-          <div>
-            <div class="eyebrow">
-              <span class="dot dot-orange"></span>
-              <span>V1 קבצי נשר &middot; ${st.open_orders} הזמנות פתוחות פעילות</span>
-            </div>
-            <h1>קליטת תעודות ספקים לנשר</h1>
-            <p>מעלים קובץ הזמנות מנשר, מצלמים תעודות ספק ומורידים קובץ נקי ומוכן לקליטה.</p>
-          </div>
-
-          <div class="cta-row">
-            ${
-              hasPerm("can_scan")
-                ? `<button class="btn btn-accent btn-lg" onclick="openCameraPicker()">${ICONS.camera}<span>צלם או העלה תעודה</span></button>`
-                : `<span class="badge badge-neutral">מצב צפייה בלבד</span>`
-            }
-            ${
-              hasPerm("can_export_nesher")
-                ? `<button class="btn btn-lg" onclick="setView('orders')">${ICONS.upload}<span>העלה קובץ הזמנות מנשר</span></button>`
-                : ""
-            }
-          </div>
-
-          <div class="pipeline-bar-wrap">
-            <div class="pipeline-meta">
-              <span>סטטוס קליטה שוטף</span>
-              <span class="num">${st.completed} הועברו &middot; ${st.approved_ready} מוכנות &middot; ${st.pending_review} לבדיקה</span>
-            </div>
-            <div class="pipeline-track">
-              <div class="pipe-seg-done" style="width:${(st.completed / totalCount) * 100}%"></div>
-              <div class="pipe-seg-approved" style="width:${(st.approved_ready / totalCount) * 100}%"></div>
-              <div class="pipe-seg-pending" style="width:${(st.pending_review / totalCount) * 100}%"></div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Tactile Dark Quick-Scan Deck -->
-        <div class="command-deck">
-          <div class="deck-head">
-            <div>
-              <div class="deck-title">סריקה חיה להדגמה</div>
-              <div class="deck-sub">בחר תעודת ספק לדוגמה או גרור צילום לכאן</div>
-            </div>
-            <span class="badge" style="background:#2a2e37;color:#fdba74;border-color:#44342a">3 דוגמאות</span>
-          </div>
-          <div class="deck-cards">
-            ${demos
-              .map(
-                (d) => `
-              <button class="deck-item" ${!hasPerm("can_scan") ? 'disabled style="opacity:0.5;cursor:not-allowed"' : `onclick="runDemoScan('${d.id}')"`}>
-                <div>
-                  <div class="deck-item-title">${d.name}</div>
-                  <div class="deck-item-sub">${d.note}</div>
-                </div>
-                <span class="deck-arrow">${hasPerm("can_scan") ? "סרוק ←" : "ללא הרשאה"}</span>
-              </button>`
-              )
-              .join("")}
-          </div>
-        </div>
+    <div class="home-greeting">
+      <div>
+        <h1>שלום ${esc(firstName)}, מה עושים עכשיו?</h1>
+        <p>בוחרים פעולה אחת גדולה — המערכת כבר עושה את השאר.</p>
       </div>
-    </section>
-
-    <!-- Rich Telemetry KPI Strip (Clickable Filters) -->
-    <section class="kpi-strip" aria-label="סינון לפי סטטוס">
-      <button class="kpi-tile ${state.homeFilter === "pending" ? "active-filter" : ""}" onclick="toggleHomeFilter('pending')">
-        <div class="kpi-top">
-          <span class="kpi-label">ממתינות לבדיקה שלך</span>
-          <span class="kpi-icon-box kpi-icon-red">${ICONS.alert}</span>
-        </div>
-        <div class="kpi-nums">
-          <span class="kpi-big">${st.pending_review}</span>
-          <span class="kpi-money">${money(pendingSum)}</span>
-        </div>
-      </button>
-
-      <button class="kpi-tile ${state.homeFilter === "approved" ? "active-filter" : ""}" onclick="toggleHomeFilter('approved')">
-        <div class="kpi-top">
-          <span class="kpi-label">אושרו – מוכנות לנשר</span>
-          <span class="kpi-icon-box kpi-icon-orange">${ICONS.download}</span>
-        </div>
-        <div class="kpi-nums">
-          <span class="kpi-big">${st.approved_ready}</span>
-          <span class="kpi-money">${money(approvedSum)}</span>
-        </div>
-      </button>
-
-      <button class="kpi-tile ${state.homeFilter === "completed" ? "active-filter" : ""}" onclick="toggleHomeFilter('completed')">
-        <div class="kpi-top">
-          <span class="kpi-label">כבר הועברו לנשר</span>
-          <span class="kpi-icon-box kpi-icon-green">${ICONS.check}</span>
-        </div>
-        <div class="kpi-nums">
-          <span class="kpi-big">${st.completed}</span>
-          <span class="kpi-money">${money(doneSum)}</span>
-        </div>
-      </button>
-    </section>
-
-    <!-- Swiss-Grid Recent Documents Card -->
-    <section class="card">
-      <div class="card-header">
-        <div style="display:flex;align-items:center;gap:10px">
-          <h2 class="card-title">${filterTitle}</h2>
-          ${
-            state.homeFilter !== "all"
-              ? `<button class="btn btn-ghost btn-sm" onclick="toggleHomeFilter('all')">הצג הכול</button>`
-              : ""
-          }
-        </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          ${
-            st.approved_ready > 0 && hasPerm("can_export_nesher")
-              ? `<a class="btn btn-accent btn-sm" href="/api/exports/approved.csv" onclick="setTimeout(()=>render(), 700)">${ICONS.download}<span>הורד קובץ מרוכז לנשר (${st.approved_ready})</span></a>`
-              : ""
-          }
-          <button class="btn btn-sm" onclick="setView('archive')">לכל התעודות</button>
-        </div>
-      </div>
-
       ${
-        filteredDocs.length === 0
-          ? `<div class="card-pad" style="text-align:center;color:var(--ink-muted)">אין תעודות בסטטוס זה כרגע.</div>`
-          : `
-        <div class="doc-table-head">
-          <span></span>
-          <span>ספק ומסמך</span>
-          <span>סטטוס</span>
-          <span style="text-align:left">סה"כ</span>
-          <span></span>
-        </div>
-        <div>
-          ${filteredDocs.map((d) => renderDocRow(d)).join("")}
-        </div>`
+        st.approved_ready > 0 && canNesher
+          ? `<a class="btn btn-accent" href="/api/exports/approved.csv" onclick="setTimeout(()=>render(), 700)">${ICONS.download}<span>הורד קובץ מרוכז לנשר (${st.approved_ready})</span></a>`
+          : ""
       }
+    </div>
+
+    <!-- 2 Giant Obvious Tactile Tiles -->
+    <section class="big-actions-grid">
+      <button class="action-tile action-tile-scan ${!canScan ? "action-tile-disabled" : ""}" id="heroDropZone" ${canScan ? 'onclick="openCameraPicker()"' : "disabled"}>
+        <div>
+          <span class="tile-kicker">שלב 1 · צילום מהיר</span>
+          <div class="tile-title">צלם או העלה תעודת ספק</div>
+          <div class="tile-desc">${canScan ? "לחץ לצילום מהטלפון, או גרור תמונה / PDF לכאן" : "ללא הרשאת צילום במשתמש זה"}</div>
+        </div>
+        <span class="tile-art" aria-hidden="true">${ART.scanTile}</span>
+      </button>
+
+      <button class="action-tile action-tile-nesher ${!canNesher ? "action-tile-disabled" : ""}" ${canNesher ? "onclick=\"setView('orders')\"" : "disabled"}>
+        <div>
+          <span class="tile-kicker">הזמנות מנשר · ${st.open_orders} פתוחות</span>
+          <div class="tile-title">העלה קובץ מנשר</div>
+          <div class="tile-desc">${canNesher ? "ייבוא הזמנות ב-Excel או CSV להתאמה אוטומטית" : "ללא הרשאת קבצי נשר במשתמש זה"}</div>
+        </div>
+        <span class="tile-art" aria-hidden="true">${ART.nesherTile}</span>
+      </button>
     </section>
+
+    <!-- 1-Tap Demo Strip -->
+    <section class="quick-demos">
+      <span class="quick-demos-lbl">אין דף ביד? נסה תעודה לדוגמה בלחיצה:</span>
+      ${demos
+        .map(
+          (d) => `
+        <button class="demo-chip" ${!canScan ? 'disabled style="opacity:0.45;cursor:not-allowed"' : `onclick="runDemoScan('${d.id}')"`}>
+          <span class="dot" style="background:${d.dot}"></span>
+          <span>${d.name}</span>
+        </button>`
+        )
+        .join("")}
+    </section>
+
+    <!-- Simple Pill Tabs + Clean Card Inbox -->
+    <div class="inbox-bar">
+      <div class="filter-pills" role="tablist">
+        <button class="filter-pill ${state.homeFilter === "all" ? "active" : ""}" onclick="setHomeFilter('all')">
+          <span>הכול</span><span class="pill-count">${allDocs.length}</span>
+        </button>
+        <button class="filter-pill ${state.homeFilter === "pending" ? "active" : ""}" onclick="setHomeFilter('pending')">
+          <span class="dot dot-red"></span><span>לבדיקה</span><span class="pill-count">${st.pending_review}</span>
+        </button>
+        <button class="filter-pill ${state.homeFilter === "approved" ? "active" : ""}" onclick="setHomeFilter('approved')">
+          <span class="dot dot-orange"></span><span>מוכן לנשר</span><span class="pill-count">${st.approved_ready}</span>
+        </button>
+        <button class="filter-pill ${state.homeFilter === "completed" ? "active" : ""}" onclick="setHomeFilter('completed')">
+          <span class="dot dot-green"></span><span>הסתיים</span><span class="pill-count">${st.completed}</span>
+        </button>
+      </div>
+      <button class="btn btn-sm" onclick="setView('archive')">לארכיון המלא</button>
+    </div>
+
+    ${
+      filteredDocs.length === 0
+        ? `<div class="card card-pad" style="text-align:center;color:var(--ink-muted)">אין תעודות בסטטוס זה כרגע.</div>`
+        : `<div class="doc-cards-stack">${filteredDocs.map((d) => renderDocRow(d)).join("")}</div>`
+    }
   `;
 
-  // Wire Drag & Drop directly onto Hero
+  // Wire Drag & Drop directly onto the giant orange scan tile
   const dropZone = document.getElementById("heroDropZone");
-  if (dropZone) {
+  if (dropZone && canScan) {
     dropZone.addEventListener("dragover", (e) => {
       e.preventDefault();
       dropZone.classList.add("dragover");
@@ -408,34 +334,33 @@ async function renderHome(root, seq) {
   }
 }
 
+function setHomeFilter(f) {
+  state.homeFilter = f;
+  render();
+}
+
 function renderDocRow(d) {
   const isPending = ["has_exceptions", "needs_review"].includes(d.status);
   const isApproved = d.status === "approved";
-  const btnLabel = isPending ? "בדוק ואשר" : isApproved ? "העבר לנשר" : "צפה";
+  const tileCls = d.status === "has_exceptions" ? "tile-urgent" : isApproved ? "tile-ready" : "tile-done";
+  const btnLabel = isPending ? "בדוק עכשיו ←" : isApproved ? "הורד לנשר ←" : "צפה";
   const btnCls = d.status === "has_exceptions" ? "btn-primary" : isApproved ? "btn-accent" : "";
 
   return `
-    <div class="doc-row" onclick="setView('review', '${d.id}')">
+    <div class="doc-tile ${tileCls}" onclick="setView('review', '${d.id}')">
       <span class="sup-monogram ${supToneClass(d.extracted_supplier_name)}">${esc(supInitial(d.extracted_supplier_name))}</span>
       <div style="min-width:0">
-        <div class="doc-row-title">${esc(d.extracted_supplier_name || "ספק")}</div>
-        <div class="doc-row-meta">
+        <div class="doc-tile-name">${esc(d.extracted_supplier_name || "ספק")}</div>
+        <div class="doc-tile-meta">
           ${esc(DOC_TYPE_HE[d.doc_type] || "מסמך")} <span class="ltr">${esc(d.doc_number)}</span>
           &middot; ${esc(d.doc_date)} &middot; ${d.line_count} פריטים
         </div>
       </div>
-      <div class="doc-row-status">${docStatusBadge(d)}</div>
-      <div class="doc-row-amount">${money(d.calculated_total)}</div>
-      <div>
-        <button class="btn btn-sm btn-fixed ${btnCls}" onclick="event.stopPropagation(); setView('review', '${d.id}')">${btnLabel}</button>
-      </div>
+      <div>${docStatusBadge(d)}</div>
+      <div class="doc-tile-price">${money(d.calculated_total)}</div>
+      <button class="btn btn-sm ${btnCls}" onclick="event.stopPropagation(); setView('review', '${d.id}')">${btnLabel}</button>
     </div>
   `;
-}
-
-function toggleHomeFilter(filter) {
-  state.homeFilter = state.homeFilter === filter ? "all" : filter;
-  render();
 }
 
 async function runDemoScan(scenarioId) {
@@ -704,11 +629,11 @@ async function renderReview(root, docId, seq) {
         ${
           cleanLines.length > 0
             ? `
-          <div class="group-heading">
-            <span>תואמים להזמנה (${cleanLines.length})</span>
-            <span style="font-weight:400;color:var(--ink-muted)">לחץ על שורה כדי לערוך</span>
-          </div>
-          <div class="card">
+          <details class="matched-collapse" ${exceptionLines.length === 0 ? "open" : ""}>
+            <summary>
+              <span style="display:inline-flex;align-items:center;gap:8px">${ICONS.check}<span>${cleanLines.length} ${cleanLines.length === 1 ? "פריט תואם בול להזמנה" : "פריטים תואמים בול להזמנה"}</span></span>
+              <span style="font-size:12px;font-weight:600;opacity:0.8">לחץ להצגה / עריכה</span>
+            </summary>
             <div class="compact-head">
               <span>#</span>
               <span>פריט ומק"ט</span>
@@ -720,11 +645,11 @@ async function renderReview(root, docId, seq) {
             ${cleanLines
               .map((ln) =>
                 state.expandedLineIds.has(ln.id)
-                  ? `<div style="padding:12px;border-bottom:1px solid var(--border);background:var(--surface-subdued)">${renderExpandedPartCard(doc, ln, openOrders, true)}</div>`
+                  ? `<div style="padding:12px;border-top:1px solid var(--border);background:var(--surface-subdued)">${renderExpandedPartCard(doc, ln, openOrders, true)}</div>`
                   : renderCompactMatchedRow(doc, ln)
               )
               .join("")}
-          </div>
+          </details>
         `
             : ""
         }
@@ -785,37 +710,49 @@ function renderCompactMatchedRow(doc, ln) {
 function renderExpandedPartCard(doc, ln, openOrders, canCollapse) {
   const canEdit = hasPerm("can_edit_lines");
   const disAttr = canEdit ? "" : "disabled";
+  const showInputs = canCollapse || state.expandedLineIds.has(ln.id);
   let cls = "";
   let issueHtml = "";
 
   if (ln.match_status === "price_mismatch") {
     cls = "is-issue";
     const diff = Number(ln.unit_purchase_price) - Number(ln.expected_purchase_price || 0);
-    const dir = diff > 0 ? `עלה ב-${moneyPlain(Math.abs(diff))}` : `ירד ב-${moneyPlain(Math.abs(diff))}`;
+    const dir = diff > 0 ? `+${moneyPlain(Math.abs(diff))}` : `-${moneyPlain(Math.abs(diff))}`;
     issueHtml = `
-      <div class="issue-bar danger">
-        <span>המחיר ${dir} לעומת ההזמנה (הזמנה: ${moneyPlain(ln.expected_purchase_price)}, תעודה: ${moneyPlain(ln.unit_purchase_price)})</span>
-        ${canEdit ? `<button class="btn btn-sm" onclick="confirmLineOk('${doc.id}', '${ln.id}')">${ICONS.check}<span>אשר מחיר חדש</span></button>` : ""}
+      <div class="compare-box danger">
+        <div class="compare-pills">
+          <span>המחיר השתנה:</span>
+          <span class="val-chip">הזמנה ${money(ln.expected_purchase_price)}</span>
+          <span>←</span>
+          <span class="val-chip">תעודה ${money(ln.unit_purchase_price)} (${dir})</span>
+        </div>
+        ${canEdit ? `<button class="btn btn-primary btn-sm" onclick="confirmLineOk('${doc.id}', '${ln.id}')">${ICONS.check}<span>מאשר מחיר חדש</span></button>` : ""}
       </div>`;
   } else if (ln.match_status === "partial_qty") {
     cls = "is-warn";
     issueHtml = `
-      <div class="issue-bar warning">
-        <span>אספקה חלקית: התקבלו ${ln.received_qty} מתוך ${ln.ordered_qty} שהוזמנו</span>
-        ${canEdit ? `<button class="btn btn-sm" onclick="confirmLineOk('${doc.id}', '${ln.id}')">${ICONS.check}<span>אשר כמות</span></button>` : ""}
+      <div class="compare-box warning">
+        <div class="compare-pills">
+          <span>כמות חלקית:</span>
+          <span class="val-chip">הגיעו ${ln.received_qty} מתוך ${ln.ordered_qty} שהזמנו</span>
+        </div>
+        ${canEdit ? `<button class="btn btn-primary btn-sm" onclick="confirmLineOk('${doc.id}', '${ln.id}')">${ICONS.check}<span>מאשר כמות</span></button>` : ""}
       </div>`;
   } else if (ln.match_status === "qty_mismatch") {
     cls = "is-issue";
     issueHtml = `
-      <div class="issue-bar danger">
-        <span>הגיעה כמות גבוהה מההזמנה (${ln.received_qty} במקום ${ln.ordered_qty})</span>
-        ${canEdit ? `<button class="btn btn-sm" onclick="confirmLineOk('${doc.id}', '${ln.id}')">${ICONS.check}<span>אשר כמות</span></button>` : ""}
+      <div class="compare-box danger">
+        <div class="compare-pills">
+          <span>כמות גבוהה מההזמנה:</span>
+          <span class="val-chip">הגיעו ${ln.received_qty} במקום ${ln.ordered_qty}</span>
+        </div>
+        ${canEdit ? `<button class="btn btn-primary btn-sm" onclick="confirmLineOk('${doc.id}', '${ln.id}')">${ICONS.check}<span>מאשר כמות</span></button>` : ""}
       </div>`;
   } else if (ln.match_status === "unmatched_sku") {
     cls = "is-issue";
     issueHtml = `
-      <div class="issue-bar danger" style="flex-direction:column;align-items:stretch">
-        <div>מק"ט ספק חדש (<span class="ltr">${esc(ln.raw_sku)}</span>) — שייך לפריט המתאים מההזמנה:</div>
+      <div class="compare-box danger" style="flex-direction:column;align-items:stretch">
+        <div style="font-weight:700;font-size:14px">מק"ט חדש (<span class="ltr">${esc(ln.raw_sku)}</span>) — לאיזה פריט בהזמנה הוא שייך?</div>
         ${
           canEdit
             ? `
@@ -829,7 +766,7 @@ function renderExpandedPartCard(doc, ln, openOrders, canCollapse) {
                 )
                 .join("")}
             </select>
-            <button class="btn btn-primary btn-sm" onclick="mapUnknownSku('${doc.id}', '${ln.id}')">שייך וזכור לפעם הבאה</button>
+            <button class="btn btn-primary btn-sm" onclick="mapUnknownSku('${doc.id}', '${ln.id}')">${ICONS.check}<span>שייך וזכור לפעם הבאה</span></button>
           </div>`
             : `<div style="font-size:12px;font-weight:500">מצב צפייה בלבד – נדרשת הרשאת עריכה לשיוך מק"ט.</div>`
         }
@@ -848,42 +785,48 @@ function renderExpandedPartCard(doc, ln, openOrders, canCollapse) {
             <div class="part-sub">
               מק"ט: <strong class="ltr">${skuEsc}</strong>
               ${ln.matched_order_number ? ` &middot; הזמנה <span class="ltr">${esc(ln.matched_order_number)}</span>` : ""}
-              ${ln.ocr_confidence < 0.85 ? ` &middot; <span style="color:var(--warning);font-weight:600">כדאי לוודא מול הצילום</span>` : ""}
+              &middot; כמות <strong>${ln.received_qty}</strong> &middot; מכירה <strong>${money(ln.approved_sale_price ?? ln.suggested_sale_price ?? 0)}</strong>
             </div>
           </div>
         </div>
-        ${
-          canCollapse
-            ? `<button class="btn btn-ghost btn-sm" onclick="toggleExpandLine('${ln.id}')">סגור</button>`
-            : ""
-        }
+        <button class="btn btn-ghost btn-sm" onclick="toggleExpandLine('${ln.id}')">
+          ${showInputs ? "הסתר עריכה" : `${ICONS.edit}<span>ערוך מספרים</span>`}
+        </button>
       </div>
 
       ${issueHtml}
 
-      <div class="fields-row">
-        <div class="field">
-          <label for="qty-${ln.id}">כמות שהגיעה</label>
-          <div class="input-adorn">
-            <input type="number" step="any" id="qty-${ln.id}" value="${ln.received_qty}" ${disAttr} onchange="autoSavePart('${doc.id}', '${ln.id}', '${skuEsc}')" />
-            <span class="input-unit">יח׳</span>
+      ${
+        showInputs
+          ? `
+        <div class="fields-row">
+          <div class="field">
+            <label for="qty-${ln.id}">כמות שהגיעה</label>
+            <div class="input-adorn">
+              <input type="number" step="any" id="qty-${ln.id}" value="${ln.received_qty}" ${disAttr} onchange="autoSavePart('${doc.id}', '${ln.id}', '${skuEsc}')" />
+              <span class="input-unit">יח׳</span>
+            </div>
           </div>
-        </div>
-        <div class="field">
-          <label for="buy-${ln.id}">מחיר קנייה</label>
-          <div class="input-adorn">
-            <input type="number" step="0.01" id="buy-${ln.id}" value="${ln.unit_purchase_price}" ${disAttr} onchange="autoSavePart('${doc.id}', '${ln.id}', '${skuEsc}')" />
-            <span class="input-unit">₪</span>
+          <div class="field">
+            <label for="buy-${ln.id}">מחיר קנייה</label>
+            <div class="input-adorn">
+              <input type="number" step="0.01" id="buy-${ln.id}" value="${ln.unit_purchase_price}" ${disAttr} onchange="autoSavePart('${doc.id}', '${ln.id}', '${skuEsc}')" />
+              <span class="input-unit">₪</span>
+            </div>
           </div>
-        </div>
-        <div class="field">
-          <label for="sale-${ln.id}">מחיר מכירה ללקוח</label>
-          <div class="input-adorn">
-            <input type="number" step="0.01" id="sale-${ln.id}" value="${ln.approved_sale_price ?? ln.suggested_sale_price ?? 0}" ${disAttr} onchange="autoSavePart('${doc.id}', '${ln.id}', '${skuEsc}')" />
-            <span class="input-unit">₪</span>
+          <div class="field">
+            <label for="sale-${ln.id}">מחיר מכירה ללקוח</label>
+            <div class="input-adorn">
+              <input type="number" step="0.01" id="sale-${ln.id}" value="${ln.approved_sale_price ?? ln.suggested_sale_price ?? 0}" ${disAttr} onchange="autoSavePart('${doc.id}', '${ln.id}', '${skuEsc}')" />
+              <span class="input-unit">₪</span>
+            </div>
           </div>
-        </div>
-      </div>
+        </div>`
+          : `
+        <input type="hidden" id="qty-${ln.id}" value="${ln.received_qty}" />
+        <input type="hidden" id="buy-${ln.id}" value="${ln.unit_purchase_price}" />
+        <input type="hidden" id="sale-${ln.id}" value="${ln.approved_sale_price ?? ln.suggested_sale_price ?? 0}" />`
+      }
     </div>
   `;
 }
@@ -1259,7 +1202,7 @@ async function renderArchive(root, seq) {
         <button class="btn btn-primary" id="archGo">${ICONS.search}<span>חפש</span></button>
       </div>
     </div>
-    <div id="archCard" class="card"></div>
+    <div id="archCard"></div>
   `;
 
   const load = async () => {
@@ -1271,16 +1214,7 @@ async function renderArchive(root, seq) {
       box.innerHTML = `<div class="card-pad" style="text-align:center;color:var(--ink-muted)">לא נמצאו תעודות תואמות</div>`;
       return;
     }
-    box.innerHTML = `
-      <div class="doc-table-head">
-        <span></span>
-        <span>ספק ומסמך</span>
-        <span>סטטוס</span>
-        <span style="text-align:left">סה"כ</span>
-        <span></span>
-      </div>
-      <div>${data.documents.map((d) => renderDocRow(d)).join("")}</div>
-    `;
+    box.innerHTML = `<div class="doc-cards-stack">${data.documents.map((d) => renderDocRow(d)).join("")}</div>`;
   };
 
   document.getElementById("archGo").addEventListener("click", load);
