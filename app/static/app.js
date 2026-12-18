@@ -17,10 +17,57 @@ const state = {
   users: [],
   googleEnabled: false,
   googleClientId: "",
+  amplitudeApiKey: "",
+  amplitudeReady: false,
   onboardingStep: 0,
   onboardingSyncResult: null, // { filename, lines_imported, orders_created, resynced_docs }
   renderSeq: 0,
 };
+
+// --- Amplitude Analytics Wrapper ---
+
+function initAmplitude(apiKey, user = null, retries = 15) {
+  if (!apiKey) return;
+  if (window.amplitude?.init) {
+    if (!state.amplitudeReady) {
+      window.amplitude.init(apiKey, user?.email || undefined, {
+        defaultTracking: { sessions: true, pageViews: true, formInteractions: false, fileDownloads: true },
+      });
+      state.amplitudeReady = true;
+    }
+    if (user?.email) {
+      identifyAmplitudeUser(user);
+    }
+  } else if (retries > 0) {
+    setTimeout(() => initAmplitude(apiKey, user, retries - 1), 250);
+  }
+}
+
+function identifyAmplitudeUser(user) {
+  if (!state.amplitudeReady || !window.amplitude || !user?.email) return;
+  try {
+    window.amplitude.setUserId(user.email);
+    if (window.amplitude.Identify) {
+      const idObj = new window.amplitude.Identify()
+        .set("email", user.email)
+        .set("full_name", user.full_name || "")
+        .set("role", user.role || "")
+        .set("auth_mode", state.googleEnabled ? "google" : "demo");
+      window.amplitude.identify(idObj);
+    }
+  } catch (_) {}
+}
+
+function trackEvent(eventName, props = {}) {
+  if (!state.amplitudeReady || !window.amplitude?.track) return;
+  try {
+    window.amplitude.track(eventName, {
+      ...props,
+      user_role: state.currentUser?.role || "anonymous",
+      google_login_enabled: state.googleEnabled,
+    });
+  } catch (_) {}
+}
 
 const ROLE_LABELS = {
   admin: "מנהל מוסך",
@@ -203,6 +250,7 @@ function setView(view, docId = null) {
   document.querySelectorAll(".nav-tab").forEach((b) => {
     b.classList.toggle("active", b.dataset.view === view);
   });
+  trackEvent("screen_viewed", { screen: view, doc_id: docId || undefined });
   window.scrollTo({ top: 0, behavior: "instant" });
   render();
 }
@@ -433,6 +481,7 @@ async function runDemoScan(scenarioId) {
       method: "POST",
       body: JSON.stringify({ scenario_id: scenarioId }),
     });
+    trackEvent("document_demo_scanned", { scenario_id: scenarioId, doc_id: res.id });
     showToast("התעודה נקראה והותאמה להזמנה", "success");
     setView("review", res.id);
   } catch (err) {
@@ -951,6 +1000,7 @@ function zoomPaper(delta) {
 
 function openManualChecklist() {
   state.manualChecklist = true;
+  trackEvent("manual_checklist_opened", { doc_id: state.activeDocId });
   render();
 }
 
@@ -995,6 +1045,7 @@ async function confirmLineOk(docId, lineId) {
       }),
     });
     showToast("הפריט אושר", "success");
+    trackEvent("exception_resolved", { type: "price_or_qty", doc_id: docId });
     render();
   } catch (err) {
     showToast(err.message, "danger");
@@ -1019,6 +1070,7 @@ async function mapUnknownSku(docId, lineId) {
       }),
     });
     showToast("המק\"ט שויך ונשמר אוטומטית לפעם הבאה", "success");
+    trackEvent("exception_resolved", { type: "sku_mapped", doc_id: docId, internal_sku: picked });
     render();
   } catch (err) {
     showToast(err.message, "danger");
@@ -1036,6 +1088,7 @@ async function toggleCheck(docId, lineId, checked) {
 async function approveDoc(docId) {
   try {
     await api(`/api/documents/${docId}/approve`, { method: "POST" });
+    trackEvent("document_approved", { doc_id: docId });
     showToast("התעודה אושרה ומוכנה לנשר", "success");
     render();
   } catch (err) {
@@ -1270,6 +1323,12 @@ async function commitOrdersImport() {
       }),
     });
     state.ordersImportDraft = null;
+    trackEvent("nesher_orders_imported", {
+      filename: d.filename,
+      orders_created: res.orders_created,
+      lines_imported: res.lines_imported,
+      resynced_docs: res.resynced_docs,
+    });
     const syncNote = res.resynced_docs > 0 ? ` ורועננו ${res.resynced_docs} תעודות פתוחות לפי נשר` : "";
     showToast(`סונכרן מנשר! נשמרו ${res.lines_imported} שורות${syncNote}`, "success");
     render();
@@ -1615,6 +1674,11 @@ async function processUploadedFile(file) {
     } else {
       showToast("הצילום המקורי נשמר והמסמך פוענח בהצלחה!", "success");
     }
+    trackEvent("document_real_uploaded", {
+      mime_type: mimeType,
+      file_size_kb: Math.round((res.saved_bytes || 0) / 1024),
+      duplicate_warning: Boolean(res.duplicate_file_warning),
+    });
     setView("review", res.id);
   } catch (err) {
     showToast(err.message, "danger");
@@ -1650,6 +1714,7 @@ function renderLoginScreen(authInfo) {
   document.getElementById("appShell").classList.add("hidden");
   const screen = document.getElementById("loginScreen");
   screen.classList.remove("hidden");
+  trackEvent("login_screen_viewed", { google_enabled: Boolean(authInfo.google_enabled) });
 
   const demoUsers = authInfo.demo_users || [];
   screen.innerHTML = `
@@ -1744,6 +1809,8 @@ async function handleGoogleCredentialResponse(response) {
     state.currentUser = res.user;
     state.currentUserId = res.user.id;
     localStorage.setItem("motoscan_user_id", res.user.id);
+    identifyAmplitudeUser(res.user);
+    trackEvent("user_logged_in", { method: "google", email: res.user.email, role: res.user.role });
     showToast(`ברוך הבא, ${res.user.full_name}`, "success");
     enterAppShell();
   } catch (err) {
@@ -1762,6 +1829,8 @@ async function demoLogin(userId) {
     state.currentUser = res.user;
     state.currentUserId = res.user.id;
     localStorage.setItem("motoscan_user_id", res.user.id);
+    identifyAmplitudeUser(res.user);
+    trackEvent("user_logged_in", { method: "demo", email: res.user.email, role: res.user.role });
     showToast(`נכנסת בתור ${res.user.full_name}`, "success");
     enterAppShell();
   } catch (err) {
@@ -1770,6 +1839,7 @@ async function demoLogin(userId) {
 }
 
 async function logoutUser() {
+  trackEvent("user_logged_out");
   try {
     await api("/api/auth/logout", { method: "POST" });
   } catch (_) {}
@@ -1964,6 +2034,7 @@ function stepOnboarding(delta) {
 function finishOnboarding(runDemoAfter = false) {
   localStorage.setItem("motoscan_onboarded_v1", "1");
   document.getElementById("onboardingOverlay")?.classList.add("hidden");
+  trackEvent("onboarding_completed", { ran_demo: runDemoAfter, synced_nesher: Boolean(state.onboardingSyncResult) });
   if (runDemoAfter && hasPerm("can_scan")) {
     runDemoScan("metro_mixed");
   }
@@ -1986,6 +2057,8 @@ async function bootApp() {
     const auth = await api("/api/auth/me");
     state.googleEnabled = Boolean(auth.google_enabled);
     state.googleClientId = auth.google_client_id || "";
+    state.amplitudeApiKey = auth.amplitude_api_key || "";
+    initAmplitude(state.amplitudeApiKey, auth.user || null);
     if (auth.authenticated && auth.user) {
       state.currentUser = auth.user;
       state.currentUserId = auth.user.id;

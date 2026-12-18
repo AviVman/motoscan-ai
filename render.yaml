@@ -16,5 +16,9 @@ services:
         sync: false
       - key: GOOGLE_CLIENT_ID
         sync: false
+      - key: AMPLITUDE_API_KEY
+        sync: false
+      - key: ALLOW_OPEN_GOOGLE_SIGNUP
+        value: "true"
       - key: SESSION_SECRET
         generateValue: true

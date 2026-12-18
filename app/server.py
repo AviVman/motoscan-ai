@@ -54,6 +54,8 @@ UPLOADS_DIR = os.environ.get("UPLOADS_DIR", os.path.join(APP_DIR, "uploads"))
 os.makedirs(UPLOADS_DIR, exist_ok=True)
 PORT = int(os.environ.get("PORT", "8080"))
 GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
+AMPLITUDE_API_KEY = os.environ.get("AMPLITUDE_API_KEY", "").strip()
+ALLOW_OPEN_GOOGLE_SIGNUP = os.environ.get("ALLOW_OPEN_GOOGLE_SIGNUP", "true").strip().lower() in ("1", "true", "yes")
 SESSION_SECRET = os.environ.get("SESSION_SECRET", "motoscan-dev-session-secret").encode("utf-8")
 SESSION_COOKIE = "motoscan_session"
 SESSION_TTL_SECONDS = 60 * 60 * 24 * 7  # 7 days
@@ -388,6 +390,7 @@ class MotoScanHandler(BaseHTTPRequestHandler):
                 "authenticated": user is not None,
                 "google_enabled": bool(GOOGLE_CLIENT_ID),
                 "google_client_id": GOOGLE_CLIENT_ID,
+                "amplitude_api_key": AMPLITUDE_API_KEY,
                 "user": user,
                 "demo_users": [
                     {"id": u["id"], "full_name": u["full_name"], "role": u["role"], "email": u["email"]}
@@ -419,12 +422,12 @@ class MotoScanHandler(BaseHTTPRequestHandler):
             uid = row["id"]
             full_name = row["full_name"]
         else:
-            # First real Google login bootstraps as admin if no Gmail user exists yet (so garage owner isn't locked out)
+            # Allow open Gmail signup for potential-client demos (or bootstrap first admin when locked)
             real_google_exists = conn.execute(
                 "SELECT COUNT(*) FROM users WHERE tenant_id=? AND email NOT LIKE '%@darom-moto.co.il' AND email NOT LIKE '%@garage.local'",
                 (DEFAULT_TENANT_ID,),
             ).fetchone()[0]
-            if real_google_exists == 0:
+            if ALLOW_OPEN_GOOGLE_SIGNUP or real_google_exists == 0:
                 uid = f"user-{uuid.uuid4().hex[:8]}"
                 full_name = info["name"]
                 conn.execute(
