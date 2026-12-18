@@ -225,9 +225,6 @@ class MotoScanHandler(BaseHTTPRequestHandler):
             if path.startswith("/api/documents/") and path.endswith("/reopen"):
                 doc_id = path.strip("/").split("/")[2]
                 return self.handle_reopen_document(doc_id)
-            if path.startswith("/api/documents/") and path.endswith("/sync-v2-demo"):
-                doc_id = path.strip("/").split("/")[2]
-                return self.handle_sync_v2_demo(doc_id)
             if path == "/api/orders/import-csv":
                 return self.handle_import_orders_csv()
             if path == "/api/orders/preview-file":
@@ -319,7 +316,7 @@ class MotoScanHandler(BaseHTTPRequestHandler):
             "pending_review": sum(1 for d in docs if d["status"] in ("needs_review", "has_exceptions")),
             "has_exceptions": sum(1 for d in docs if d["status"] == "has_exceptions"),
             "approved_ready": sum(1 for d in docs if d["status"] == "approved"),
-            "completed": sum(1 for d in docs if d["status"] in ("exported", "synced_to_nesher")),
+            "completed": sum(1 for d in docs if d["status"] == "exported"),
             "learned_skus": mappings_count,
             "open_orders": open_orders_count,
         }
@@ -751,30 +748,6 @@ class MotoScanHandler(BaseHTTPRequestHandler):
         res = import_orders_with_mapping(conn, rows, mapping, filename)
         conn.close()
         self.send_json(res, status=201)
-
-    def handle_sync_v2_demo(self, doc_id: str) -> None:
-        conn = get_conn()
-        doc = conn.execute("SELECT * FROM documents WHERE id=? AND tenant_id=?", (doc_id, DEFAULT_TENANT_ID)).fetchone()
-        if not doc:
-            conn.close()
-            return self.send_json({"error": "מסמך לא נמצא"}, status=404)
-
-        nesher_ref = doc["nesher_ref_id"] or f"NSH-API-{uuid.uuid4().hex[:6].upper()}"
-        conn.execute(
-            "UPDATE documents SET status='synced_to_nesher', nesher_ref_id=?, updated_at=? WHERE id=?",
-            (nesher_ref, now_iso(), doc_id),
-        )
-        add_audit_log(
-            conn,
-            "document",
-            doc_id,
-            "synced_v2",
-            f"הדמיית V2: נשלח ישירות ל-API של נשר (מזהה קליטה {nesher_ref}, Idempotency: {doc['idempotency_key'][:8]})",
-            {"nesher_ref_id": nesher_ref, "idempotency_key": doc["idempotency_key"]},
-        )
-        conn.commit()
-        conn.close()
-        self.send_json({"ok": True, "nesher_ref_id": nesher_ref, "status": "synced_to_nesher"})
 
     def handle_list_orders(self) -> None:
         conn = get_conn()

@@ -181,9 +181,6 @@ function docStatusBadge(doc, overrideExceptionCount = null) {
   if (doc.status === "exported") {
     return `<span class="badge badge-success"><span class="dot dot-green"></span>כבר הורד לנשר</span>`;
   }
-  if (doc.status === "synced_to_nesher") {
-    return `<span class="badge badge-success"><span class="dot dot-green"></span>נקלט בנשר</span>`;
-  }
   return `<span class="badge badge-neutral">בטיפול</span>`;
 }
 
@@ -248,7 +245,7 @@ async function renderHome(root, seq) {
   const filteredDocs = allDocs.filter((d) => {
     if (state.homeFilter === "pending") return ["has_exceptions", "needs_review"].includes(d.status);
     if (state.homeFilter === "approved") return d.status === "approved";
-    if (state.homeFilter === "completed") return ["exported", "synced_to_nesher"].includes(d.status);
+    if (state.homeFilter === "completed") return d.status === "exported";
     return true;
   });
 
@@ -403,7 +400,7 @@ async function renderReview(root, docId, seq) {
   const lines = data.lines;
   const openOrders = data.open_order_lines;
 
-  const isStep3 = ["approved", "exported", "synced_to_nesher"].includes(doc.status);
+  const isStep3 = ["approved", "exported"].includes(doc.status);
   const diff = Math.abs(Number(doc.extracted_total || 0) - Number(doc.calculated_total || 0));
   const balanced = diff <= 0.5;
 
@@ -421,7 +418,6 @@ async function renderReview(root, docId, seq) {
           <div style="font-size:18px;font-weight:700;line-height:1.2">${esc(doc.extracted_supplier_name || "ספק")}</div>
           <div style="font-size:13px;color:var(--ink-muted)">
             ${esc(DOC_TYPE_HE[doc.doc_type] || "מסמך")} <span class="ltr">${esc(doc.doc_number)}</span> &middot; ${esc(doc.doc_date)}
-            ${doc.nesher_ref_id ? ` &middot; מזהה נשר: <strong class="ltr" style="color:var(--ink)">${esc(doc.nesher_ref_id)}</strong>` : ""}
           </div>
         </div>
       </div>

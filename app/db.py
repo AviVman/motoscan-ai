@@ -451,7 +451,7 @@ def seed_demo_data(conn: sqlite3.Connection) -> None:
             doc_3, DEFAULT_TENANT_ID, sup_ofnoit, "delivery_note", "אופנועית סחר ואביזרים", "513456789",
             "DN-55209", "2026-12-13", "ILS", 18.0, 0, 0.0,
             1080.00, 194.40, 1274.40, 1274.40, "exported",
-            "demo-hash-55209", "gemini-2.5-flash", str(uuid.uuid4()), "NSH-REC-77102", "אבי כהן (מנהל מוסך)", ts,
+            "demo-hash-55209", "gemini-2.5-flash", str(uuid.uuid4()), None, "אבי כהן (מנהל מוסך)", ts,
             f"/api/documents/{doc_3}/preview.svg", ts, ts,
         ),
     )
