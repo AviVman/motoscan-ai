@@ -153,21 +153,33 @@ function openCameraPicker() {
   document.getElementById("globalFileInput").click();
 }
 
+function tip(text, alignLeft = false) {
+  return `<span class="tip-wrap ${alignLeft ? "tip-left" : ""}"><button type="button" class="tip-btn" onclick="toggleTip(this, event)" aria-label="הסבר">?</button><span class="tip-bubble">${esc(text)}</span></span>`;
+}
+
+function toggleTip(btn, ev) {
+  ev.stopPropagation();
+  const wrap = btn.closest(".tip-wrap");
+  const wasOpen = wrap.classList.contains("open");
+  document.querySelectorAll(".tip-wrap.open").forEach((el) => el.classList.remove("open"));
+  if (!wasOpen) wrap.classList.add("open");
+}
+
 // Unified Status Grammar:
 // Red = Exceptions | Amber = Pending Review | Workshop Orange = Approved (Next: Nesher) | Green = Completed
 function docStatusBadge(doc, overrideExceptionCount = null) {
   if (doc.status === "has_exceptions") {
     const c = overrideExceptionCount !== null ? overrideExceptionCount : (doc.exception_count || 1);
-    return `<span class="badge badge-danger"><span class="dot dot-red"></span>לבדיקה (${c} ${c === 1 ? "פריט" : "פריטים"})</span>`;
+    return `<span class="badge badge-danger"><span class="dot dot-red"></span>צריך לבדוק (${c} ${c === 1 ? "דבר" : "דברים"})</span>`;
   }
   if (doc.status === "needs_review") {
-    return `<span class="badge badge-warning"><span class="dot dot-amber"></span>ממתין לאישור</span>`;
+    return `<span class="badge badge-warning"><span class="dot dot-amber"></span>מוכן לאישור שלך</span>`;
   }
   if (doc.status === "approved") {
-    return `<span class="badge badge-accent"><span class="dot dot-orange"></span>אושר – להעברה לנשר</span>`;
+    return `<span class="badge badge-accent"><span class="dot dot-orange"></span>אושר – מוכן להורדה לנשר</span>`;
   }
   if (doc.status === "exported") {
-    return `<span class="badge badge-success"><span class="dot dot-green"></span>הועבר לנשר</span>`;
+    return `<span class="badge badge-success"><span class="dot dot-green"></span>כבר הורד לנשר</span>`;
   }
   if (doc.status === "synced_to_nesher") {
     return `<span class="badge badge-success"><span class="dot dot-green"></span>נקלט בנשר</span>`;
@@ -247,11 +259,11 @@ async function renderHome(root, seq) {
     <div class="home-greeting">
       <div>
         <h1>שלום ${esc(firstName)}, מה עושים עכשיו?</h1>
-        <p>בוחרים פעולה אחת גדולה — המערכת כבר עושה את השאר.</p>
+        <p>בוחרים כפתור אחד גדול — המערכת קוראת את הדף, בודקת טעויות ומכינה קובץ לנשר.</p>
       </div>
       ${
         st.approved_ready > 0 && canNesher
-          ? `<a class="btn btn-accent" href="/api/exports/approved.csv" onclick="setTimeout(()=>render(), 700)">${ICONS.download}<span>הורד קובץ מרוכז לנשר (${st.approved_ready})</span></a>`
+          ? `<div style="display:flex;align-items:center;gap:6px"><a class="btn btn-accent" href="/api/exports/approved.csv" onclick="setTimeout(()=>render(), 700)">${ICONS.download}<span>הורד קובץ אחד לנשר (${st.approved_ready})</span></a>${tip("מאחד את כל התעודות שאישרת לקובץ Excel אחד מסודר שאפשר להכניס לנשר.", true)}</div>`
           : ""
       }
     </div>
@@ -260,9 +272,9 @@ async function renderHome(root, seq) {
     <section class="big-actions-grid">
       <button class="action-tile action-tile-scan ${!canScan ? "action-tile-disabled" : ""}" id="heroDropZone" ${canScan ? 'onclick="openCameraPicker()"' : "disabled"}>
         <div>
-          <span class="tile-kicker">שלב 1 · צילום מהיר</span>
-          <div class="tile-title">צלם או העלה תעודת ספק</div>
-          <div class="tile-desc">${canScan ? "לחץ לצילום מהטלפון, או גרור תמונה / PDF לכאן" : "ללא הרשאת צילום במשתמש זה"}</div>
+          <span class="tile-kicker">פעולה 1 · צילום דף</span>
+          <div class="tile-title">צלם או העלה תעודת משלוח</div>
+          <div class="tile-desc">${canScan ? "מצלמים מהטלפון או בוחרים קובץ — המערכת קוראת את כל החלקים לבד" : "למשתמש הזה אין הרשאה לצלם תעודות"}</div>
         </div>
         <span class="tile-art" aria-hidden="true">${ART.scanTile}</span>
       </button>
@@ -270,8 +282,8 @@ async function renderHome(root, seq) {
       <button class="action-tile action-tile-nesher ${!canNesher ? "action-tile-disabled" : ""}" ${canNesher ? "onclick=\"setView('orders')\"" : "disabled"}>
         <div>
           <span class="tile-kicker">הזמנות מנשר · ${st.open_orders} פתוחות</span>
-          <div class="tile-title">העלה קובץ מנשר</div>
-          <div class="tile-desc">${canNesher ? "ייבוא הזמנות ב-Excel או CSV להתאמה אוטומטית" : "ללא הרשאת קבצי נשר במשתמש זה"}</div>
+          <div class="tile-title">העלה קובץ הזמנות מנשר</div>
+          <div class="tile-desc">${canNesher ? "מעלים קובץ Excel מנשר כדי שהמערכת תבדוק אם המחיר והכמות נכונים" : "למשתמש הזה אין הרשאה להעלות קבצי נשר"}</div>
         </div>
         <span class="tile-art" aria-hidden="true">${ART.nesherTile}</span>
       </button>
@@ -417,7 +429,7 @@ async function renderReview(root, docId, seq) {
         <span id="saveIndicator" style="font-size:12px;color:var(--success);font-weight:600;opacity:0;transition:opacity 0.2s">נשמר</span>
         ${
           isStep3 && hasPerm("can_approve")
-            ? `<button class="btn btn-sm" onclick="reopenDoc('${doc.id}')">${ICONS.edit}<span>ערוך מחדש</span></button>`
+            ? `<button class="btn btn-sm" onclick="reopenDoc('${doc.id}')">${ICONS.edit}<span>שנה פרטים</span></button>`
             : ""
         }
         <button class="btn btn-sm" onclick="togglePaper()">${ICONS.file}<span>${state.showPaper ? "הסתר צילום דף" : "הצג צילום דף"}</span></button>
@@ -480,23 +492,23 @@ async function renderReview(root, docId, seq) {
             <div class="handoff-grid">
               <a class="handoff-option" href="/api/documents/${doc.id}/export.csv?encoding=utf-8-bom" onclick="setTimeout(()=>render(), 700)">
                 <span class="handoff-icon">${ICONS.download}</span>
-                <strong style="font-size:15px">הורד קובץ Excel לנשר</strong>
-                <span style="font-size:13px;color:var(--ink-muted)">קובץ CSV בעברית (UTF-8) לפתיחה נקייה ב-Excel או ייבוא לנשר.</span>
+                <strong style="font-size:15px">הורד קובץ Excel לנשר ${tip("קובץ אקסל מוכן בעברית מסודרת — פותחים באקסל או מעלים ישירות לתוכנת נשר.")}</strong>
+                <span style="font-size:13px;color:var(--ink-muted)">נפתח בעברית נקייה ב-Excel ומוכן להכנסה לנשר.</span>
               </a>
 
               <button class="handoff-option" onclick="openManualChecklist()">
                 <span class="handoff-icon">${ICONS.list}</span>
-                <strong style="font-size:15px">הזנה מהירה שורה-שורה</strong>
-                <span style="font-size:13px;color:var(--ink-muted)">רשימה נקייה עם כפתורי העתקה וסימון V על כל פריט שהוזן בנשר.</span>
+                <strong style="font-size:15px">הקלד מהר שורה-שורה ${tip("שימושי אם נשר אצלך לא מקבלת קובץ — מציג רשימה נקייה עם כפתורי 'העתק' וסימון וי על כל חלק שהקלדת.")}</strong>
+                <span style="font-size:13px;color:var(--ink-muted)">רשימה מסודרת עם כפתורי העתקה וסימון וי לכל חלק שהוזן.</span>
               </button>
             </div>
 
             <div style="margin-top:18px;padding-top:14px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
               <div style="font-size:13px;color:var(--ink-muted)">
-                צריך קידוד עברי ישן לתוכנת נשר (Windows-1255)?
+                הקובץ נפתח בג׳יבריש בתוכנת נשר? ${tip("בחלק מהמחשבים הישנים נשר דורשת קידוד עברית ישן (Windows-1255). אם הקובץ הרגיל עובד לך — אין צורך ללחוץ כאן.")}
               </div>
               <a class="btn btn-sm" href="/api/documents/${doc.id}/export.csv?encoding=cp1255" onclick="setTimeout(()=>render(), 700)">
-                ${ICONS.download}<span>הורד בקידוד Windows-1255</span>
+                ${ICONS.download}<span>הורד בגרסה הישנה לנשר</span>
               </a>
             </div>
           </div>
@@ -602,13 +614,17 @@ async function renderReview(root, docId, seq) {
         <span>
           ${
             exceptionLines.length > 0
-              ? `נמצאו ${exceptionLines.length} ${exceptionLines.length === 1 ? "פריט שדורש" : "פריטים שדורשים"} את הבדיקה שלך. שאר הפריטים תואמים להזמנה.`
-              : `כל הפריטים תואמים להזמנה. אפשר לאשר ולהמשיך לנשר.`
+              ? `יש ${exceptionLines.length} ${exceptionLines.length === 1 ? "דבר קטן שצריך" : "דברים קטנים שצריכים"} את המבט שלך למטה. כל השאר תואם להזמנה.`
+              : `הכול תואם בול להזמנה! אפשר ללחוץ למטה על "אשר והמשך לנשר".`
           }
         </span>
       </div>
       <span class="badge ${balanced ? "badge-success" : "badge-danger"}">
-        ${balanced ? "סכום התעודה מאוזן" : `פער בסכום: ${moneyPlain(diff)}`}
+        ${
+          balanced
+            ? `הסכום בדף מתאים בול ${tip("בדקנו שסכום כל החלקים + מע\"מ שווה בדיוק לסכום הסופי שכתוב למטה בתעודה.", true)}`
+            : `הסכום בדף לא מסתדר (פער ${moneyPlain(diff)}) ${tip("חיבור המחירים לא שווה לסכום הסופי שכתוב בדף — כדאי להציץ בצילום הדף משמאל.", true)}`
+        }
       </span>
     </div>
 
@@ -670,7 +686,7 @@ async function renderReview(root, docId, seq) {
         </div>
 
         <details style="margin-top:16px;color:var(--ink-muted);font-size:13px">
-          <summary style="cursor:pointer;font-weight:500">היסטוריית פעולות במסמך (${data.audit_logs.length})</summary>
+          <summary style="cursor:pointer;font-weight:500">מי נגע בתעודה הזו ומתי (${data.audit_logs.length})</summary>
           <div class="card card-pad" style="margin-top:8px">
             ${data.audit_logs
               .map(
@@ -717,14 +733,14 @@ function renderExpandedPartCard(doc, ln, openOrders, canCollapse) {
   if (ln.match_status === "price_mismatch") {
     cls = "is-issue";
     const diff = Number(ln.unit_purchase_price) - Number(ln.expected_purchase_price || 0);
-    const dir = diff > 0 ? `+${moneyPlain(Math.abs(diff))}` : `-${moneyPlain(Math.abs(diff))}`;
+    const dir = diff > 0 ? `עלה ב-${moneyPlain(Math.abs(diff))}` : `ירד ב-${moneyPlain(Math.abs(diff))}`;
     issueHtml = `
       <div class="compare-box danger">
         <div class="compare-pills">
-          <span>המחיר השתנה:</span>
-          <span class="val-chip">הזמנה ${money(ln.expected_purchase_price)}</span>
+          <span>המחיר ${dir} ${tip("המחיר שהספק כתב בתעודה שונה מהמחיר שכתוב בהזמנה שלך בנשר. אם המחיר החדש בסדר — לחץ 'מאשר מחיר חדש'.")}</span>
+          <span class="val-chip">בהזמנה: ${money(ln.expected_purchase_price)}</span>
           <span>←</span>
-          <span class="val-chip">תעודה ${money(ln.unit_purchase_price)} (${dir})</span>
+          <span class="val-chip">בתעודה: ${money(ln.unit_purchase_price)}</span>
         </div>
         ${canEdit ? `<button class="btn btn-primary btn-sm" onclick="confirmLineOk('${doc.id}', '${ln.id}')">${ICONS.check}<span>מאשר מחיר חדש</span></button>` : ""}
       </div>`;
@@ -733,8 +749,8 @@ function renderExpandedPartCard(doc, ln, openOrders, canCollapse) {
     issueHtml = `
       <div class="compare-box warning">
         <div class="compare-pills">
-          <span>כמות חלקית:</span>
-          <span class="val-chip">הגיעו ${ln.received_qty} מתוך ${ln.ordered_qty} שהזמנו</span>
+          <span>הגיעו פחות חלקים ממה שהזמנו ${tip("הספק שלח רק חלק מהכמות שהזמנת. אם זה בסדר — לחץ 'מאשר כמות'.")}</span>
+          <span class="val-chip">הגיעו ${ln.received_qty} מתוך ${ln.ordered_qty}</span>
         </div>
         ${canEdit ? `<button class="btn btn-primary btn-sm" onclick="confirmLineOk('${doc.id}', '${ln.id}')">${ICONS.check}<span>מאשר כמות</span></button>` : ""}
       </div>`;
@@ -743,7 +759,7 @@ function renderExpandedPartCard(doc, ln, openOrders, canCollapse) {
     issueHtml = `
       <div class="compare-box danger">
         <div class="compare-pills">
-          <span>כמות גבוהה מההזמנה:</span>
+          <span>הגיעו יותר חלקים ממה שהזמנו:</span>
           <span class="val-chip">הגיעו ${ln.received_qty} במקום ${ln.ordered_qty}</span>
         </div>
         ${canEdit ? `<button class="btn btn-primary btn-sm" onclick="confirmLineOk('${doc.id}', '${ln.id}')">${ICONS.check}<span>מאשר כמות</span></button>` : ""}
@@ -752,13 +768,16 @@ function renderExpandedPartCard(doc, ln, openOrders, canCollapse) {
     cls = "is-issue";
     issueHtml = `
       <div class="compare-box danger" style="flex-direction:column;align-items:stretch">
-        <div style="font-weight:700;font-size:14px">מק"ט חדש (<span class="ltr">${esc(ln.raw_sku)}</span>) — לאיזה פריט בהזמנה הוא שייך?</div>
+        <div style="font-weight:700;font-size:14px">
+          הספק כתב קוד חדש שלא הכרנו (<span class="ltr">${esc(ln.raw_sku)}</span>) — איזה חלק זה מההזמנה שלך?
+          ${tip("לפעמים לספק יש מספר קטלוגי משלו. ברגע שתבחר פעם אחת איזה חלק זה בנשר, המערכת תזכור את זה לתמיד.")}
+        </div>
         ${
           canEdit
             ? `
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
             <select class="select" style="flex:1;min-width:200px" id="pick-${ln.id}">
-              <option value="">בחר פריט מההזמנה הפתוחה...</option>
+              <option value="">בחר את החלק מההזמנה הפתוחה...</option>
               ${openOrders
                 .map(
                   (ol) =>
@@ -766,9 +785,9 @@ function renderExpandedPartCard(doc, ln, openOrders, canCollapse) {
                 )
                 .join("")}
             </select>
-            <button class="btn btn-primary btn-sm" onclick="mapUnknownSku('${doc.id}', '${ln.id}')">${ICONS.check}<span>שייך וזכור לפעם הבאה</span></button>
+            <button class="btn btn-primary btn-sm" onclick="mapUnknownSku('${doc.id}', '${ln.id}')">${ICONS.check}<span>זה החלק – זכור לפעם הבאה</span></button>
           </div>`
-            : `<div style="font-size:12px;font-weight:500">מצב צפייה בלבד – נדרשת הרשאת עריכה לשיוך מק"ט.</div>`
+            : `<div style="font-size:12px;font-weight:500">המשתמש הזה יכול רק להסתכל — צריך הרשאת עריכה כדי לבחור חלק.</div>`
         }
       </div>`;
   }
@@ -997,11 +1016,14 @@ async function renderOrders(root, seq) {
           <div>
             <span class="badge badge-accent">תצוגה מקדימה לפני ייבוא</span>
             <h3 style="margin:6px 0 2px;font-size:17px">${esc(draft.filename)}</h3>
-            <div style="font-size:13px;color:var(--ink-muted)">זוהו ${draft.total_rows} שורות בקובץ. ודא שהעמודות ממופות נכון ולחץ "ייבא הזמנות".</div>
+            <div style="font-size:13px;color:var(--ink-muted)">
+              מצאנו ${draft.total_rows} שורות בקובץ. בדוק שכל עמודה מחוברת למקום הנכון ולחץ "שמור הזמנות".
+              ${tip("כבר זיהינו אוטומטית איפה נמצא מספר ההזמנה, הקוד והמחיר באקסל שלך — רק תעיף מבט שזה נראה נכון.")}
+            </div>
           </div>
           <div style="display:flex;gap:8px">
             <button class="btn btn-sm" onclick="cancelOrdersImport()">ביטול</button>
-            <button class="btn btn-primary btn-sm" onclick="commitOrdersImport()">${ICONS.check}<span>ייבא ${draft.total_rows} שורות למערכת</span></button>
+            <button class="btn btn-primary btn-sm" onclick="commitOrdersImport()">${ICONS.check}<span>שמור ${draft.total_rows} שורות במערכת</span></button>
           </div>
         </div>
 
@@ -1037,8 +1059,8 @@ async function renderOrders(root, seq) {
       <div class="card card-pad">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:16px">
           <div>
-            <h2 style="margin:0 0 3px;font-size:18px">העלאת קובץ הזמנות מנשר (Excel / CSV)</h2>
-            <div style="font-size:14px;color:var(--ink-muted)">ייצא הזמנות פתוחות מנשר והעלה כאן — המערכת מזהה אוטומטית קבצי .xlsx ו-.csv (UTF-8 ו-Windows-1255).</div>
+            <h2 style="margin:0 0 3px;font-size:18px">העלאת קובץ הזמנות מנשר ${tip("מוציאים קובץ Excel מתוכנת נשר עם ההזמנות הפתוחות וגוררים אותו לכאן. ככה המערכת יודעת מה הזמנת ובאיזה מחיר.")}</h2>
+            <div style="font-size:14px;color:var(--ink-muted)">מעלים קובץ Excel או CSV מנשר — המערכת קוראת אותו אוטומטית בעברית.</div>
           </div>
           <a class="btn btn-sm" href="/api/orders/sample.csv">${ICONS.download}<span>הורד קובץ דוגמה</span></a>
         </div>
@@ -1329,8 +1351,8 @@ async function renderSettings(root, seq) {
     <div class="card">
       <div class="card-header">
         <div>
-          <h2 class="card-title">כללי תמחור מכירה</h2>
-          <div style="font-size:13px;color:var(--ink-muted)">המערכת מציעה מחיר מכירה אוטומטי לפי הכללים האלה (ניתן לשינוי ידני בכל תעודה).</div>
+          <h2 class="card-title">איך לחשב מחיר מכירה ללקוח? ${tip("כאן קובעים כמה אחוז רווח להוסיף על מחיר הקנייה מהספק ולאיזה מספר לעגל. תמיד אפשר לשנות ידנית בכל תעודה.")}</h2>
+          <div style="font-size:13px;color:var(--ink-muted)">המערכת מציעה מחיר מכירה אוטומטי לפי הכללים האלה.</div>
         </div>
         ${!canEditPricing ? `<span class="badge badge-warning">צפייה בלבד</span>` : ""}
       </div>
@@ -1355,8 +1377,8 @@ async function renderSettings(root, seq) {
     <div class="card">
       <div class="card-header">
         <div>
-          <h2 class="card-title">מק"טים שהמערכת למדה</h2>
-          <div style="font-size:13px;color:var(--ink-muted)">מיפויים שנשמרו אוטומטית בין מק"ט ספק למק"ט פנימי בנשר.</div>
+          <h2 class="card-title">קודים של ספקים שהמערכת כבר למדה ${tip("כשהספק כותב קוד אחד בתעודה ובנשר יש לחלק קוד אחר, המערכת זוכרת את הקשר ביניהם כדי שלא תצטרך לתקן שוב.")}</h2>
+          <div style="font-size:13px;color:var(--ink-muted)">נשמרים אוטומטית בכל פעם שאתה משייך קוד חדש של ספק לחלק שלך.</div>
         </div>
       </div>
       <div>
@@ -1502,6 +1524,11 @@ document.getElementById("globalFileInput").addEventListener("change", (e) => {
   const file = e.target.files[0];
   e.target.value = "";
   if (file) processUploadedFile(file);
+});
+
+// Close open mobile tooltips when clicking outside
+document.addEventListener("click", () => {
+  document.querySelectorAll(".tip-wrap.open").forEach((el) => el.classList.remove("open"));
 });
 
 // Keyboard shortcut: Esc returns from review to home

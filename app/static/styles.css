@@ -1122,6 +1122,100 @@ body {
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* ==========================================================================
+   Friendly "?" Help Tooltips (Hover on Desktop + Tap on Mobile)
+   ========================================================================== */
+.tip-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  margin-right: 4px;
+}
+
+.tip-btn {
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--ink-secondary);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: all 0.14s;
+}
+
+.tip-btn:hover,
+.tip-wrap.open .tip-btn {
+  background: var(--chrome-bg);
+  border-color: var(--chrome-bg);
+  color: #ffffff;
+}
+
+.tip-bubble {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  right: 50%;
+  transform: translateX(50%) translateY(4px);
+  width: 240px;
+  max-width: 78vw;
+  background: var(--chrome-bg);
+  color: #f8fafc;
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.45;
+  text-align: right;
+  white-space: normal;
+  padding: 10px 12px;
+  border-radius: 10px;
+  box-shadow: 0 10px 26px rgba(19, 21, 25, 0.28);
+  border: 1px solid var(--chrome-border);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 90;
+  transition: opacity 0.15s, transform 0.15s;
+}
+
+.tip-bubble::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  right: 50%;
+  transform: translateX(50%);
+  border: 6px solid transparent;
+  border-top-color: var(--chrome-bg);
+}
+
+.tip-wrap:hover .tip-bubble,
+.tip-wrap.open .tip-bubble {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateX(50%) translateY(0);
+}
+
+/* Keep tooltips inside viewport near left edge */
+.tip-wrap.tip-left .tip-bubble {
+  right: auto;
+  left: 0;
+  transform: translateY(4px);
+}
+.tip-wrap.tip-left .tip-bubble::after {
+  right: auto;
+  left: 10px;
+  transform: none;
+}
+.tip-wrap.tip-left:hover .tip-bubble,
+.tip-wrap.tip-left.open .tip-bubble {
+  transform: translateY(0);
+}
+
+/* ==========================================================================
    Mobile Responsive (Zero Horizontal Overflow)
    ========================================================================== */
 @media (max-width: 960px) {
