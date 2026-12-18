@@ -1287,6 +1287,166 @@ body {
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* ==========================================================================
+   Interactive 4-Step Onboarding Flow Modal
+   ========================================================================== */
+.onboard-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(19, 21, 25, 0.62);
+  backdrop-filter: blur(5px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px 16px;
+  z-index: 250;
+}
+
+.onboard-card {
+  width: 100%;
+  max-width: 520px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  box-shadow: 0 24px 60px rgba(19, 21, 25, 0.32);
+  overflow: hidden;
+  animation: onboardIn 0.22s var(--ease);
+}
+
+@keyframes onboardIn {
+  from { opacity: 0; transform: translateY(10px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.onboard-stage {
+  background: var(--chrome-bg);
+  color: #ffffff;
+  padding: 26px 26px 24px;
+  position: relative;
+  text-align: center;
+}
+
+.onboard-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 18px;
+}
+
+.onboard-step-tag {
+  font-size: 12px;
+  font-weight: 700;
+  color: #fdba74;
+  background: rgba(234, 88, 12, 0.2);
+  border: 1px solid rgba(234, 88, 12, 0.4);
+  padding: 4px 11px;
+  border-radius: 999px;
+}
+
+.onboard-skip {
+  background: none;
+  border: none;
+  color: #9ca3af;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+
+.onboard-skip:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.onboard-art-box {
+  width: 84px;
+  height: 84px;
+  border-radius: 22px;
+  margin: 0 auto 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(234, 88, 12, 0.16);
+  border: 1px solid rgba(234, 88, 12, 0.38);
+  color: #fb923c;
+}
+
+.onboard-stage h2 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+}
+
+.onboard-body {
+  padding: 22px 26px 24px;
+}
+
+.onboard-desc {
+  margin: 0 0 18px;
+  font-size: 15px;
+  color: var(--ink-secondary);
+  line-height: 1.6;
+}
+
+.onboard-highlights {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 22px;
+}
+
+.onboard-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--surface-subdued);
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.onboard-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+.onboard-dots {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.onboard-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--border-strong);
+  transition: all 0.18s;
+}
+
+.onboard-dot.active {
+  width: 22px;
+  background: var(--accent);
+}
+
+.onboard-nav-btns {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+/* ==========================================================================
    Friendly "?" Help Tooltips (Hover on Desktop + Tap on Mobile)
    ========================================================================== */
 .tip-wrap {
@@ -1403,8 +1563,8 @@ body {
   .nav-tabs {
     width: 100%;
     display: grid;
-    grid-template-columns: 1fr 1fr 1fr auto;
-    gap: 6px;
+    grid-template-columns: 1fr 1fr 1fr auto auto auto;
+    gap: 5px;
     padding-top: 8px;
     border-top: 1px solid var(--chrome-border);
   }

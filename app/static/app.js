@@ -17,6 +17,7 @@ const state = {
   users: [],
   googleEnabled: false,
   googleClientId: "",
+  onboardingStep: 0,
   renderSeq: 0,
 };
 
@@ -1725,6 +1726,103 @@ async function logoutUser() {
   await bootApp();
 }
 
+// --- Interactive 4-Step Onboarding Flow ---
+
+const ONBOARDING_SLIDES = [
+  {
+    tag: "ברוך הבא ל-MotoScan",
+    title: "מפסיקים להקליד תעודות משלוח בערב",
+    desc: "במקום לשבת שעות ולהעתיק מק״טים, כמויות ומחירים מניירות לתוכנת נשר — מצלמים את התעודה מהטלפון, המערכת בודקת הכול לבד, ותופסת עליות מחיר וטעויות לפני שהן נכנסות למלאי.",
+    pills: ["חוסך שעות הקלדה", "תופס עליות מחיר", "שומר כל דף בארכיון"],
+    art: `<svg width="42" height="42" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="24" cy="24" r="16"/><polyline points="16 24 22 30 33 18"/></svg>`,
+  },
+  {
+    tag: "שלב 1 מתוך 3 · הזמנות מנשר",
+    title: "מעלים קובץ הזמנות מנשר",
+    desc: "מוציאים מתוכנת נשר קובץ Excel או CSV עם ההזמנות הפתוחות וגוררים אותו למערכת. אם עברו יותר מ-24 שעות מהעדכון האחרון, המערכת תזכיר לך לעדכן דוח חדש כדי שההשוואה תמיד תהיה מדויקת.",
+    pills: ["תומך ב-Excel ו-CSV", "התראת רענון כל 24 שעות", "סנכרון אוטומטי"],
+    art: `<svg width="42" height="42" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M28 8H14a4 4 0 0 0-4 4v24a4 4 0 0 0 4 4h20a4 4 0 0 0 4-4V18L28 8Z"/><path d="M28 8v10h10"/><path d="M24 32V22"/><polyline points="19 27 24 22 29 27"/></svg>`,
+  },
+  {
+    tag: "שלב 2 מתוך 3 · צילום ובדיקה",
+    title: "מצלמים תעודה — ובודקים רק מה שחריג",
+    desc: "מצלמים את תעודת המשלוח מהטלפון. כל החלקים שתואמים להזמנה כבר מסומנים בירוק — אתה עובר רק על פער מחיר, כמות חלקית או קוד חדש של ספק (שהמערכת לומדת וזוכרת אוטומטית לפעם הבאה).",
+    pills: ["פער מחיר בולט לעין", "לימוד קודי ספקים", "הארת השורה על הצילום"],
+    art: `<svg width="42" height="42" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 15V10a2 2 0 0 1 2-2h5"/><path d="M40 15V10a2 2 0 0 0-2-2h-5"/><path d="M8 33v5a2 2 0 0 0 2 2h5"/><path d="M40 33v5a2 2 0 0 1-2 2h-5"/><line x1="10" y1="24" x2="38" y2="24" stroke-width="2.8"/></svg>`,
+  },
+  {
+    tag: "שלב 3 מתוך 3 · העברה לנשר",
+    title: "מאשרים ומורידים קובץ מוכן לנשר",
+    desc: "בסיום הבדיקה לוחצים אישור ומורידים קובץ Excel מסודר בעברית לנשר — או משתמשים ברשימת ההקלדה המהירה שורה-שורה עם כפתורי העתקה. כל עובד במוסך רואה רק מה שמותר לו לפי ההרשאות שלו.",
+    pills: ["קובץ Excel מוכן", "הקלדה מהירה שורה-שורה", "הרשאות לכל עובד"],
+    art: `<svg width="42" height="42" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M38 30v6a4 4 0 0 1-4 4H14a4 4 0 0 1-4-4v-6"/><polyline points="16 20 24 28 32 20"/><line x1="24" y1="28" x2="24" y2="8"/></svg>`,
+  },
+];
+
+function openOnboarding(stepIndex = 0) {
+  state.onboardingStep = Math.max(0, Math.min(ONBOARDING_SLIDES.length - 1, stepIndex));
+  const overlay = document.getElementById("onboardingOverlay");
+  if (!overlay) return;
+  overlay.classList.remove("hidden");
+  renderOnboardingSlide();
+}
+
+function renderOnboardingSlide() {
+  const overlay = document.getElementById("onboardingOverlay");
+  const idx = state.onboardingStep;
+  const slide = ONBOARDING_SLIDES[idx];
+  const isFirst = idx === 0;
+  const isLast = idx === ONBOARDING_SLIDES.length - 1;
+
+  overlay.innerHTML = `
+    <div class="onboard-card">
+      <div class="onboard-stage">
+        <div class="onboard-top-row">
+          <span class="onboard-step-tag">${esc(slide.tag)}</span>
+          <button type="button" class="onboard-skip" onclick="finishOnboarding(false)">דלג</button>
+        </div>
+        <div class="onboard-art-box" aria-hidden="true">${slide.art}</div>
+        <h2>${esc(slide.title)}</h2>
+      </div>
+
+      <div class="onboard-body">
+        <p class="onboard-desc">${esc(slide.desc)}</p>
+        <div class="onboard-highlights">
+          ${slide.pills.map((p) => `<span class="onboard-pill"><span class="dot dot-orange"></span>${esc(p)}</span>`).join("")}
+        </div>
+
+        <div class="onboard-footer">
+          <div class="onboard-dots" aria-label="שלב ${idx + 1} מתוך ${ONBOARDING_SLIDES.length}">
+            ${ONBOARDING_SLIDES.map((_, i) => `<span class="onboard-dot ${i === idx ? "active" : ""}"></span>`).join("")}
+          </div>
+          <div class="onboard-nav-btns">
+            ${!isFirst ? `<button type="button" class="btn btn-sm" onclick="stepOnboarding(-1)">→ הקודם</button>` : ""}
+            ${
+              isLast
+                ? `
+              ${hasPerm("can_scan") ? `<button type="button" class="btn btn-sm" onclick="finishOnboarding(true)">נסה תעודה לדוגמה</button>` : ""}
+              <button type="button" class="btn btn-accent btn-sm" onclick="finishOnboarding(false)">הבנתי – בוא נתחיל!</button>`
+                : `<button type="button" class="btn btn-primary btn-sm" onclick="stepOnboarding(1)">הבא ←</button>`
+            }
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function stepOnboarding(delta) {
+  openOnboarding(state.onboardingStep + delta);
+}
+
+function finishOnboarding(runDemoAfter = false) {
+  localStorage.setItem("motoscan_onboarded_v1", "1");
+  document.getElementById("onboardingOverlay")?.classList.add("hidden");
+  if (runDemoAfter && hasPerm("can_scan")) {
+    runDemoScan("metro_mixed");
+  }
+}
+
 function enterAppShell() {
   document.getElementById("loginScreen").classList.add("hidden");
   document.getElementById("appShell").classList.remove("hidden");
@@ -1732,6 +1830,9 @@ function enterAppShell() {
   const switcher = document.getElementById("userSwitcher");
   if (switcher) switcher.classList.toggle("hidden", state.googleEnabled);
   setView("home");
+  if (!localStorage.getItem("motoscan_onboarded_v1")) {
+    setTimeout(() => openOnboarding(0), 250);
+  }
 }
 
 async function bootApp() {
