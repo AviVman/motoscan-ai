@@ -54,8 +54,11 @@ STATIC_DIR = os.path.join(APP_DIR, "static")
 UPLOADS_DIR = os.environ.get("UPLOADS_DIR", os.path.join(APP_DIR, "uploads"))
 os.makedirs(UPLOADS_DIR, exist_ok=True)
 PORT = int(os.environ.get("PORT", "8080"))
-GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
-AMPLITUDE_API_KEY = os.environ.get("AMPLITUDE_API_KEY", "").strip()
+IS_RENDER = bool(os.environ.get("RENDER"))
+DEFAULT_PROD_GOOGLE_CLIENT_ID = "683088243468-so3dmp38tmq14qohk3in52ukukbtikbc.apps.googleusercontent.com"
+DEFAULT_PROD_AMPLITUDE_API_KEY = "bd4509ef7c226910db58b3928319db97"
+GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", DEFAULT_PROD_GOOGLE_CLIENT_ID if IS_RENDER else "").strip()
+AMPLITUDE_API_KEY = os.environ.get("AMPLITUDE_API_KEY", DEFAULT_PROD_AMPLITUDE_API_KEY if IS_RENDER else "").strip()
 ALLOW_OPEN_GOOGLE_SIGNUP = os.environ.get("ALLOW_OPEN_GOOGLE_SIGNUP", "true").strip().lower() in ("1", "true", "yes")
 SESSION_SECRET = os.environ.get("SESSION_SECRET", "motoscan-dev-session-secret").encode("utf-8")
 SESSION_COOKIE = "motoscan_session"
@@ -222,6 +225,12 @@ class MotoScanHandler(BaseHTTPRequestHandler):
             return {}
         raw = self.rfile.read(length)
         return json.loads(raw.decode("utf-8"))
+
+    def do_HEAD(self) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def do_GET(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
