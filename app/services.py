@@ -14,7 +14,85 @@ import uuid
 import xml.etree.ElementTree as ET
 import zipfile
 
+from datetime import datetime, timezone
 from db import DEFAULT_TENANT_ID, normalize_sku, now_iso
+
+NESHER_STALE_HOURS = 24.0
+
+
+def get_nesher_sync_status(conn: sqlite3.Connection) -> dict:
+    row = conn.execute("SELECT last_nesher_sync_at FROM tenants WHERE id=?", (DEFAULT_TENANT_ID,)).fetchone()
+    last_sync = row["last_nesher_sync_at"] if row and row["last_nesher_sync_at"] else None
+    if not last_sync:
+        return {
+            "last_sync_at": None,
+            "hours_since_sync": None,
+            "is_stale": True,
+            "stale_threshold_hours": NESHER_STALE_HOURS,
+        }
+    try:
+        dt = datetime.fromisoformat(last_sync.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        hours = round(max(0.0, (datetime.now(timezone.utc) - dt).total_seconds() / 3600.0), 1)
+    except Exception:
+        hours = 999.0
+    return {
+        "last_sync_at": last_sync,
+        "hours_since_sync": hours,
+        "is_stale": hours >= NESHER_STALE_HOURS,
+        "stale_threshold_hours": NESHER_STALE_HOURS,
+    }
+
+
+def resync_open_documents_with_nesher(conn: sqlite3.Connection) -> int:
+    """Re-matches all unapproved documents against the latest Nesher orders data."""
+    open_docs = conn.execute(
+        "SELECT * FROM documents WHERE tenant_id=? AND status IN ('has_exceptions', 'needs_review')",
+        (DEFAULT_TENANT_ID,),
+    ).fetchall()
+    resynced = 0
+    for doc in open_docs:
+        lines = conn.execute("SELECT * FROM document_lines WHERE document_id=?", (doc["id"],)).fetchall()
+        has_exc = False
+        for ln in lines:
+            effective_sku = ln["matched_internal_sku"] or ln["raw_sku"] or ""
+            match = match_line_to_orders(
+                conn,
+                doc["supplier_id"],
+                effective_sku,
+                float(ln["received_qty"] or 0),
+                float(ln["unit_purchase_price"] or 0),
+                ln["description"] or "",
+            )
+            if match["match_status"] not in ("matched", "non_inventory"):
+                has_exc = True
+            conn.execute(
+                """
+                UPDATE document_lines
+                SET matched_internal_sku=?,
+                    matched_order_number=?,
+                    matched_order_line_id=?,
+                    ordered_qty=?,
+                    expected_purchase_price=?,
+                    match_status=?
+                WHERE id=?
+                """,
+                (
+                    match["matched_internal_sku"] or ln["matched_internal_sku"],
+                    match["matched_order_number"],
+                    match["matched_order_line_id"],
+                    match["ordered_qty"],
+                    match["expected_purchase_price"],
+                    match["match_status"],
+                    ln["id"],
+                ),
+            )
+        recon_gap = abs(float(doc["extracted_total"] or 0) - float(doc["calculated_total"] or 0))
+        next_status = "has_exceptions" if (has_exc or recon_gap > 0.5) else "needs_review"
+        conn.execute("UPDATE documents SET status=?, updated_at=? WHERE id=?", (next_status, now_iso(), doc["id"]))
+        resynced += 1
+    return resynced
 
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
@@ -827,16 +905,25 @@ def import_orders_with_mapping(
             )
         lines_imported += 1
 
+    # Update last Nesher sync timestamp and re-sync all open documents with the fresh orders
+    conn.execute("UPDATE tenants SET last_nesher_sync_at=? WHERE id=?", (ts, DEFAULT_TENANT_ID))
+    resynced_docs = resync_open_documents_with_nesher(conn)
+
     add_audit_log(
         conn,
         "orders",
         DEFAULT_TENANT_ID,
         "imported",
-        f"ייבוא קובץ הזמנות מנשר ({filename}): {orders_created} הזמנות חדשות, {lines_imported} שורות",
-        {"orders_created": orders_created, "lines_imported": lines_imported, "filename": filename},
+        f"סונכרן דוח חדש מנשר ({filename}): {orders_created} הזמנות חדשות, {lines_imported} שורות, ורועננו {resynced_docs} תעודות פתוחות",
+        {"orders_created": orders_created, "lines_imported": lines_imported, "resynced_docs": resynced_docs, "filename": filename},
     )
     conn.commit()
-    return {"orders_created": orders_created, "lines_imported": lines_imported}
+    return {
+        "orders_created": orders_created,
+        "lines_imported": lines_imported,
+        "resynced_docs": resynced_docs,
+        "nesher_sync": get_nesher_sync_status(conn),
+    }
 
 
 def import_orders_csv(conn: sqlite3.Connection, csv_bytes: bytes, filename: str = "orders.csv") -> dict:

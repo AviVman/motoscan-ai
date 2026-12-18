@@ -34,6 +34,7 @@ from services import (
     export_approved_batch_csv,
     export_document_csv,
     extract_with_gemini,
+    get_nesher_sync_status,
     import_orders_csv,
     import_orders_with_mapping,
     ingest_extracted_document,
@@ -309,6 +310,7 @@ class MotoScanHandler(BaseHTTPRequestHandler):
         ).fetchone()[0]
         current_user = self.get_active_user(conn)
         users_list = self.list_users_clean(conn)
+        nesher_sync = get_nesher_sync_status(conn)
         conn.close()
 
         stats = {
@@ -326,6 +328,7 @@ class MotoScanHandler(BaseHTTPRequestHandler):
                 "tenant": tenant,
                 "current_user": current_user,
                 "users": users_list,
+                "nesher_sync": nesher_sync,
                 "ai_mode": "gemini_live" if GEMINI_API_KEY else "demo_ready",
                 "stats": stats,
                 "recent_documents": docs[:10],
@@ -402,6 +405,7 @@ class MotoScanHandler(BaseHTTPRequestHandler):
                 (DEFAULT_TENANT_ID, doc_id),
             ).fetchall()
         ]
+        nesher_sync = get_nesher_sync_status(conn)
         conn.close()
         self.send_json(
             {
@@ -409,6 +413,7 @@ class MotoScanHandler(BaseHTTPRequestHandler):
                 "lines": lines,
                 "open_order_lines": open_order_lines,
                 "audit_logs": audits,
+                "nesher_sync": nesher_sync,
             }
         )
 
@@ -772,8 +777,9 @@ class MotoScanHandler(BaseHTTPRequestHandler):
                     (o["id"],),
                 ).fetchall()
             ]
+        nesher_sync = get_nesher_sync_status(conn)
         conn.close()
-        self.send_json({"orders": orders})
+        self.send_json({"orders": orders, "nesher_sync": nesher_sync})
 
     def handle_import_orders_csv(self) -> None:
         body = self.read_json_body()

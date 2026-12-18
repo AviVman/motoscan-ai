@@ -3,7 +3,7 @@ import os
 import re
 import sqlite3
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 DB_PATH = os.environ.get("DB_PATH", os.path.join(os.path.dirname(__file__), "motoscan.db"))
 DEFAULT_TENANT_ID = "00000000-0000-0000-0000-000000000001"
@@ -69,6 +69,7 @@ def init_db() -> None:
             name TEXT NOT NULL,
             business_id TEXT,
             default_vat_pct REAL NOT NULL DEFAULT 18.0,
+            last_nesher_sync_at TEXT,
             created_at TEXT NOT NULL
         );
 
@@ -219,7 +220,13 @@ def init_db() -> None:
     )
 
     conn.commit()
-    # Safe migration for existing SQLite databases created before permissions_json
+    # Safe migration for existing SQLite databases created before permissions_json / last_nesher_sync_at
+    tenant_cols = {r["name"] for r in cur.execute("PRAGMA table_info(tenants)").fetchall()}
+    if "last_nesher_sync_at" not in tenant_cols:
+        cur.execute("ALTER TABLE tenants ADD COLUMN last_nesher_sync_at TEXT")
+        stale_ts = (datetime.now(timezone.utc) - timedelta(hours=28)).isoformat()
+        cur.execute("UPDATE tenants SET last_nesher_sync_at=? WHERE last_nesher_sync_at IS NULL", (stale_ts,))
+
     user_cols = {r["name"] for r in cur.execute("PRAGMA table_info(users)").fetchall()}
     if "permissions_json" not in user_cols:
         cur.execute("ALTER TABLE users ADD COLUMN permissions_json TEXT NOT NULL DEFAULT '{}'")
@@ -248,9 +255,10 @@ def seed_demo_data(conn: sqlite3.Connection) -> None:
         return
 
     ts = now_iso()
+    stale_sync_ts = (datetime.now(timezone.utc) - timedelta(hours=28)).isoformat()
     cur.execute(
-        "INSERT INTO tenants (id, name, business_id, default_vat_pct, created_at) VALUES (?, ?, ?, ?, ?)",
-        (DEFAULT_TENANT_ID, "מוסך דרום אופנועים בע\"מ", "514892310", 18.0, ts),
+        "INSERT INTO tenants (id, name, business_id, default_vat_pct, last_nesher_sync_at, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+        (DEFAULT_TENANT_ID, "מוסך דרום אופנועים בע\"מ", "514892310", 18.0, stale_sync_ts, ts),
     )
     cur.executemany(
         "INSERT INTO users (id, tenant_id, full_name, email, role, permissions_json, is_active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",

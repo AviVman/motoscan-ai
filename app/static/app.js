@@ -223,6 +223,53 @@ const ART = {
   nesherTile: `<svg width="42" height="42" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M28 8H14a4 4 0 0 0-4 4v24a4 4 0 0 0 4 4h20a4 4 0 0 0 4-4V18L28 8Z"/><path d="M28 8v10h10"/><path d="M18 27h12"/><path d="M18 33h8"/><path d="M24 21v12" stroke-opacity="0.5"/></svg>`,
 };
 
+function formatSyncAge(hours) {
+  if (hours === null || hours === undefined) return "מעולם לא עודכן";
+  if (hours < 1) return "לפני פחות משעה";
+  const rounded = Math.round(hours);
+  if (rounded === 1) return "לפני שעה";
+  if (rounded < 24) return `לפני ${rounded} שעות`;
+  const days = Math.floor(rounded / 24);
+  const rem = rounded % 24;
+  if (days === 1 && rem === 0) return "לפני יממה";
+  if (days === 1) return `לפני יום ו-${rem} שעות`;
+  return `לפני ${rounded} שעות`;
+}
+
+function renderNesherFreshnessBanner(sync, onOrdersPage = false) {
+  if (!sync) return "";
+  if (!sync.is_stale) {
+    return `
+      <div style="margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+        <span class="badge badge-success">
+          <span class="dot dot-green"></span>
+          <span>המידע מנשר מעודכן (${esc(formatSyncAge(sync.hours_since_sync))})</span>
+        </span>
+      </div>`;
+  }
+  const ageText = sync.hours_since_sync !== null ? `עברו כבר ${Math.round(sync.hours_since_sync)} שעות מהעדכון האחרון` : "עדיין לא הועלה דוח הזמנות מנשר";
+  return `
+    <div class="stale-banner" role="alert">
+      <div class="stale-banner-body">
+        <span style="color:#d97706;margin-top:2px;flex-shrink:0">${ICONS.alert}</span>
+        <div>
+          <div class="stale-banner-title">
+            המידע מנשר ישן (${esc(ageText)})
+            ${tip("המערכת משווה את התעודות מול הקובץ האחרון שהעלית מנשר. אחרי 24 שעות ההזמנות והמחירים בנשר עלולים להשתנות, ולכן חשוב להוריד דוח חדש מנשר ולהעלות אותו כדי לסנכרן מחדש.")}
+          </div>
+          <div class="stale-banner-desc">
+            הוצא עכשיו דוח הזמנות חדש מתוכנת נשר והעלה אותו לכאן — המערכת תעדכן אוטומטית את כל התעודות הפתוחות.
+          </div>
+        </div>
+      </div>
+      ${
+        !onOrdersPage && hasPerm("can_export_nesher")
+          ? `<button class="btn btn-primary btn-sm" onclick="setView('orders')">${ICONS.upload}<span>העלה דוח חדש מנשר ←</span></button>`
+          : ""
+      }
+    </div>`;
+}
+
 // --- 1. HOME (v4: 2 Giant Tactile Actions + Clean Card Inbox) ---
 
 async function renderHome(root, seq) {
@@ -253,6 +300,8 @@ async function renderHome(root, seq) {
   const canNesher = hasPerm("can_export_nesher");
 
   root.innerHTML = `
+    ${renderNesherFreshnessBanner(data.nesher_sync, false)}
+
     <div class="home-greeting">
       <div>
         <h1>שלום ${esc(firstName)}, מה עושים עכשיו?</h1>
@@ -603,6 +652,7 @@ async function renderReview(root, docId, seq) {
   root.innerHTML = `
     ${topBarHtml}
     ${stepperHtml}
+    ${data.nesher_sync?.is_stale ? renderNesherFreshnessBanner(data.nesher_sync, false) : ""}
 
     <div class="notice ${exceptionLines.length > 0 ? "notice-warning" : "notice-success"}">
       <div style="display:flex;align-items:center;gap:8px">
@@ -1078,6 +1128,7 @@ async function renderOrders(root, seq) {
       </div>`;
 
   root.innerHTML = `
+    ${renderNesherFreshnessBanner(data.nesher_sync, true)}
     ${mapperHtml}
 
     <div class="group-heading" style="margin-top:20px">
@@ -1202,7 +1253,8 @@ async function commitOrdersImport() {
       }),
     });
     state.ordersImportDraft = null;
-    showToast(`יובאו ${res.orders_created} הזמנות חדשות ו-${res.lines_imported} שורות מנשר!`, "success");
+    const syncNote = res.resynced_docs > 0 ? ` ורועננו ${res.resynced_docs} תעודות פתוחות לפי נשר` : "";
+    showToast(`סונכרן מנשר! נשמרו ${res.lines_imported} שורות${syncNote}`, "success");
     render();
   } catch (err) {
     showToast(err.message, "danger");
