@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1b1e24"/>
+      <stop offset="100%" stop-color="#111317"/>
+    </linearGradient>
+    <linearGradient id="beamGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#ea580c" stop-opacity="0.15"/>
+      <stop offset="20%" stop-color="#ea580c"/>
+      <stop offset="50%" stop-color="#fb923c"/>
+      <stop offset="80%" stop-color="#ea580c"/>
+      <stop offset="100%" stop-color="#ea580c" stop-opacity="0.15"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded Asphalt App Icon Base -->
+  <rect x="0" y="0" width="512" height="512" rx="112" fill="url(#bgGrad)"/>
+  <rect x="12" y="12" width="488" height="488" rx="102" fill="none" stroke="#2c303a" stroke-width="3"/>
+
+  <!-- 4 Optical Scanner Corner Brackets -->
+  <g fill="none" stroke="#ffffff" stroke-width="22" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 96 168 L 96 112 Q 96 96 112 96 L 168 96"/>
+    <path d="M 344 96 L 400 96 Q 416 96 416 112 L 416 168"/>
+    <path d="M 96 344 L 96 400 Q 96 416 112 416 L 168 416"/>
+    <path d="M 344 416 L 400 416 Q 416 416 416 400 L 416 344"/>
+  </g>
+
+  <!-- Motorcycle Sprocket / Brake Rotor Emblem -->
+  <g transform="translate(256, 256)">
+    <!-- 8 precision sprocket teeth -->
+    <g fill="#ffffff">
+      <rect x="-15" y="-114" width="30" height="32" rx="7"/>
+      <rect x="-15" y="82" width="30" height="32" rx="7"/>
+      <rect x="-114" y="-15" width="32" height="30" rx="7"/>
+      <rect x="82" y="-15" width="32" height="30" rx="7"/>
+      <rect x="-15" y="-114" width="30" height="32" rx="7" transform="rotate(45)"/>
+      <rect x="-15" y="82" width="30" height="32" rx="7" transform="rotate(45)"/>
+      <rect x="-114" y="-15" width="32" height="30" rx="7" transform="rotate(45)"/>
+      <rect x="82" y="-15" width="32" height="30" rx="7" transform="rotate(45)"/>
+    </g>
+    <!-- Outer rotor ring -->
+    <circle cx="0" cy="0" r="78" fill="none" stroke="#ffffff" stroke-width="24"/>
+    <!-- Inner hub -->
+    <circle cx="0" cy="0" r="24" fill="#ea580c"/>
+    <circle cx="0" cy="0" r="10" fill="#131519"/>
+  </g>
+
+  <!-- Horizontal Workshop Orange Scan Beam -->
+  <rect x="64" y="246" width="384" height="20" rx="10" fill="url(#beamGrad)"/>
+  <rect x="112" y="252" width="288" height="8" rx="4" fill="#fff7ed" opacity="0.85"/>
+</svg>

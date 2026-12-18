@@ -1720,13 +1720,7 @@ function renderLoginScreen(authInfo) {
   screen.innerHTML = `
     <div class="login-card">
       <div class="login-head">
-        <div class="brand-mark">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M4 7V5a1 1 0 0 1 1-1h2"/><path d="M20 7V5a1 1 0 0 0-1-1h-2"/>
-            <path d="M4 17v2a1 1 0 0 0 1 1h2"/><path d="M20 17v2a1 1 0 0 1-1 1h-2"/>
-            <line x1="7" y1="12" x2="17" y2="12"/>
-          </svg>
-        </div>
+        <img src="/logo.svg" width="60" height="60" alt="MotoScan" style="border-radius:15px;display:block;margin:0 auto 12px" />
         <h1>כניסה ל-MotoScan</h1>
         <p>מערכת קליטת תעודות משלוח וחלפים לנשר</p>
       </div>
