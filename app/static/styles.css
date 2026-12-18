@@ -1411,6 +1411,30 @@ body {
   color: var(--ink);
 }
 
+.onboard-upload-box {
+  border: 1.5px dashed var(--border-strong);
+  border-radius: 14px;
+  background: var(--surface-subdued);
+  padding: 16px;
+  text-align: center;
+  margin-bottom: 18px;
+  transition: border-color 0.14s, background 0.14s;
+}
+
+.onboard-upload-box.dragover {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+
+.onboard-upload-done {
+  border-style: solid;
+  border-color: var(--success-border);
+  background: var(--success-bg);
+  color: var(--success);
+  font-weight: 600;
+  font-size: 14px;
+}
+
 .onboard-footer {
   display: flex;
   align-items: center;

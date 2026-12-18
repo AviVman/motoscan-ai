@@ -18,6 +18,7 @@ const state = {
   googleEnabled: false,
   googleClientId: "",
   onboardingStep: 0,
+  onboardingSyncResult: null, // { filename, lines_imported, orders_created, resynced_docs }
   renderSeq: 0,
 };
 
@@ -1774,6 +1775,31 @@ function renderOnboardingSlide() {
   const isFirst = idx === 0;
   const isLast = idx === ONBOARDING_SLIDES.length - 1;
 
+  const uploadWidgetHtml =
+    idx === 1 && hasPerm("can_export_nesher")
+      ? state.onboardingSyncResult
+        ? `
+          <div class="onboard-upload-box onboard-upload-done">
+            <div style="display:inline-flex;align-items:center;gap:6px">${ICONS.check}<span>סונכרן בהצלחה מנשר (${esc(state.onboardingSyncResult.filename)})</span></div>
+            <div style="font-size:12.5px;font-weight:500;margin-top:4px">
+              נשמרו ${state.onboardingSyncResult.lines_imported} שורות והמידע שלך מעודכן עכשיו!
+            </div>
+          </div>`
+        : `
+          <div class="onboard-upload-box" id="onboardDropZone">
+            <div style="font-size:13.5px;font-weight:600;color:var(--ink);margin-bottom:10px">
+              יש לך קובץ הזמנות מנשר? אפשר להעלות ולסנכרן כבר עכשיו:
+            </div>
+            <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+              <label class="btn btn-accent btn-sm">
+                ${ICONS.upload}<span>העלה קובץ מנשר (Excel / CSV)</span>
+                <input type="file" id="onboardOrdersInput" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="display:none" />
+              </label>
+              <a class="btn btn-sm" href="/api/orders/sample.csv">${ICONS.download}<span>קובץ דוגמה</span></a>
+            </div>
+          </div>`
+      : "";
+
   overlay.innerHTML = `
     <div class="onboard-card">
       <div class="onboard-stage">
@@ -1787,6 +1813,7 @@ function renderOnboardingSlide() {
 
       <div class="onboard-body">
         <p class="onboard-desc">${esc(slide.desc)}</p>
+        ${uploadWidgetHtml}
         <div class="onboard-highlights">
           ${slide.pills.map((p) => `<span class="onboard-pill"><span class="dot dot-orange"></span>${esc(p)}</span>`).join("")}
         </div>
@@ -1809,6 +1836,74 @@ function renderOnboardingSlide() {
       </div>
     </div>
   `;
+
+  // Wire live Nesher upload inside Slide 2
+  const inp = document.getElementById("onboardOrdersInput");
+  const dz = document.getElementById("onboardDropZone");
+  if (inp) {
+    inp.addEventListener("change", (e) => {
+      const f = e.target.files?.[0];
+      if (f) uploadNesherInOnboarding(f);
+    });
+  }
+  if (dz) {
+    dz.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      dz.classList.add("dragover");
+    });
+    dz.addEventListener("dragleave", () => dz.classList.remove("dragover"));
+    dz.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dz.classList.remove("dragover");
+      const f = e.dataTransfer?.files?.[0];
+      if (f) uploadNesherInOnboarding(f);
+    });
+  }
+}
+
+function uploadNesherInOnboarding(file) {
+  const reader = new FileReader();
+  reader.onload = async () => {
+    const b64 = String(reader.result).split(",")[1];
+    try {
+      const prev = await api("/api/orders/preview-file", {
+        method: "POST",
+        body: JSON.stringify({ filename: file.name, file_base64: b64 }),
+      });
+      const mapping = prev.detected_mapping || {};
+      if (!mapping.order_number || !mapping.sku) {
+        // Fallback to visual column mapper on Orders page if custom column names need manual selection
+        state.ordersImportDraft = {
+          filename: prev.filename,
+          file_base64: b64,
+          headers: prev.headers,
+          mapping,
+          preview_rows: prev.preview_rows || [],
+          total_rows: prev.total_rows || 0,
+        };
+        finishOnboarding(false);
+        setView("orders");
+        showToast("בחר את עמודות מספר ההזמנה והמק\"ט ולחץ שמור");
+        return;
+      }
+      const res = await api("/api/orders/commit-file", {
+        method: "POST",
+        body: JSON.stringify({ filename: prev.filename, file_base64: b64, mapping }),
+      });
+      state.onboardingSyncResult = {
+        filename: prev.filename,
+        lines_imported: res.lines_imported,
+        orders_created: res.orders_created,
+        resynced_docs: res.resynced_docs,
+      };
+      showToast(`סונכרן מנשר! נשמרו ${res.lines_imported} שורות`, "success");
+      renderOnboardingSlide();
+      render(); // refresh home freshness banner in background
+    } catch (err) {
+      showToast(err.message, "danger");
+    }
+  };
+  reader.readAsDataURL(file);
 }
 
 function stepOnboarding(delta) {
