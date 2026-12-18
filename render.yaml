@@ -15,7 +15,7 @@ services:
       - key: GEMINI_API_KEY
         sync: false
       - key: GOOGLE_CLIENT_ID
-        sync: false
+        value: "683088243468-so3dmp38tmq14qohk3in52ukukbtikbc.apps.googleusercontent.com"
       - key: AMPLITUDE_API_KEY
         sync: false
       - key: ALLOW_OPEN_GOOGLE_SIGNUP
