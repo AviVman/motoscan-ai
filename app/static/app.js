@@ -508,13 +508,14 @@ async function renderReview(root, docId, seq) {
       <aside class="paper-panel">
         <div class="paper-head">
           <span>מסמך מקורי${state.highlightLine ? ` · שורה ${String(state.highlightLine).padStart(2, "0")}` : ""}</span>
-          <div style="display:flex;gap:4px">
+          <div style="display:flex;gap:4px;align-items:center">
+            <a class="btn btn-sm" href="/api/documents/${doc.id}/original?download=1" title="הורד קובץ מקורי">${ICONS.download}</a>
             <button class="btn btn-sm" onclick="zoomPaper(-15)" title="הקטן">−</button>
             <button class="btn btn-sm" onclick="zoomPaper(15)" title="הגדל">+</button>
           </div>
         </div>
-        <div class="paper-body">
-          <img id="paperImg" src="${esc(paperSrc)}" style="width:${state.zoomPct}%" alt="צילום המסמך המקורי" />
+        <div class="paper-body" id="paperBody">
+          <img id="paperImg" src="${esc(paperSrc)}" style="width:${state.zoomPct}%" alt="צילום המסמך המקורי" onerror="switchPaperToPdfFrame('${esc(paperSrc)}')" />
         </div>
       </aside>`
     : "";
@@ -657,6 +658,12 @@ async function renderReview(root, docId, seq) {
     ${topBarHtml}
     ${stepperHtml}
     ${data.nesher_sync?.is_stale ? renderNesherFreshnessBanner(data.nesher_sync, false) : ""}
+
+    ${
+      doc.notes
+        ? `<div class="notice notice-danger"><div style="display:flex;align-items:center;gap:8px">${ICONS.alert}<span>${esc(doc.notes)}</span></div></div>`
+        : ""
+    }
 
     <div class="notice ${exceptionLines.length > 0 ? "notice-warning" : "notice-success"}">
       <div style="display:flex;align-items:center;gap:8px">
@@ -917,6 +924,12 @@ function highlightPaperLine(docId, lineNo) {
   }
   const head = document.querySelector(".paper-head span");
   if (head) head.textContent = `מסמך מקורי · שורה ${String(lineNo).padStart(2, "0")}`;
+}
+
+function switchPaperToPdfFrame(src) {
+  const body = document.getElementById("paperBody");
+  if (!body) return;
+  body.innerHTML = `<iframe src="${esc(src)}" title="תצוגת PDF מקורי" style="width:100%;height:68vh;border:none;border-radius:6px;background:#ffffff"></iframe>`;
 }
 
 function toggleExpandLine(lineId) {
@@ -1546,30 +1559,68 @@ async function resetDemoData() {
   setView("home");
 }
 
-// --- Global File Upload ---
+// --- Global File Upload (Supports Real Camera Photos with Smart Compression + Real PDFs) ---
 
-function processUploadedFile(file) {
-  const reader = new FileReader();
-  reader.onload = async () => {
-    setLoading(true, "קורא את הצילום...", "מזהה פריטים ומחירים מהדף");
-    try {
-      const res = await api("/api/documents/upload", {
-        method: "POST",
-        body: JSON.stringify({
-          filename: file.name,
-          mime_type: file.type || "image/jpeg",
-          data_url: reader.result,
-        }),
-      });
-      showToast("התעודה נקראה בהצלחה", "success");
-      setView("review", res.id);
-    } catch (err) {
-      showToast(err.message, "danger");
-    } finally {
-      setLoading(false);
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error("לא ניתן לקרוא את הקובץ"));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function optimizeImageForUpload(file) {
+  const dataUrl = await readFileAsDataUrl(file);
+  // Keep PDFs and small images (< 1.2MB) completely untouched
+  if (!file.type.startsWith("image/") || file.size < 1_200_000) {
+    return { dataUrl, mimeType: file.type || "image/jpeg" };
+  }
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const maxDim = 2000;
+      let { width, height } = img;
+      if (width > maxDim || height > maxDim) {
+        const ratio = Math.min(maxDim / width, maxDim / height);
+        width = Math.round(width * ratio);
+        height = Math.round(height * ratio);
+      }
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0, width, height);
+      resolve({ dataUrl: canvas.toDataURL("image/jpeg", 0.85), mimeType: "image/jpeg" });
+    };
+    img.onerror = () => resolve({ dataUrl, mimeType: file.type || "image/jpeg" });
+    img.src = dataUrl;
+  });
+}
+
+async function processUploadedFile(file) {
+  setLoading(true, "שומר ומפענח את המסמך...", "שומר את הצילום המקורי בארכיון ומחלץ פריטים ומחירים");
+  try {
+    const { dataUrl, mimeType } = await optimizeImageForUpload(file);
+    const res = await api("/api/documents/upload", {
+      method: "POST",
+      body: JSON.stringify({
+        filename: file.name,
+        mime_type: mimeType,
+        data_url: dataUrl,
+      }),
+    });
+    if (res.duplicate_file_warning) {
+      showToast("התעודה נשמרה — שים לב שזוהה קובץ זהה שכבר הועלה בעבר", "danger");
+    } else {
+      showToast("הצילום המקורי נשמר והמסמך פוענח בהצלחה!", "success");
     }
-  };
-  reader.readAsDataURL(file);
+    setView("review", res.id);
+  } catch (err) {
+    showToast(err.message, "danger");
+  } finally {
+    setLoading(false);
+  }
 }
 
 document.getElementById("globalFileInput").addEventListener("change", (e) => {

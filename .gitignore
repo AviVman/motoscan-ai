@@ -1,5 +1,6 @@
-# Local SQLite database
+# Local SQLite database & uploaded scans
 app/motoscan.db
+app/uploads/
 *.db
 *.db-journal
 

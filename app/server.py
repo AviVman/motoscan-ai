@@ -50,6 +50,8 @@ from services import (
 )
 
 STATIC_DIR = os.path.join(APP_DIR, "static")
+UPLOADS_DIR = os.environ.get("UPLOADS_DIR", os.path.join(APP_DIR, "uploads"))
+os.makedirs(UPLOADS_DIR, exist_ok=True)
 PORT = int(os.environ.get("PORT", "8080"))
 GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
 SESSION_SECRET = os.environ.get("SESSION_SECRET", "motoscan-dev-session-secret").encode("utf-8")
@@ -255,6 +257,10 @@ class MotoScanHandler(BaseHTTPRequestHandler):
                 svg = render_demo_invoice_svg(conn, parts[2], highlight_line=hl)
                 conn.close()
                 return self.send_bytes(svg.encode("utf-8"), "image/svg+xml; charset=utf-8")
+            # /api/documents/<id>/original (serves exact saved real photo or PDF)
+            if len(parts) == 4 and parts[3] == "original":
+                download = (qs.get("download") or ["0"])[0] == "1"
+                return self.handle_get_original_file(parts[2], download=download)
             # /api/documents/<id>/export.csv
             if len(parts) == 4 and parts[3] == "export.csv":
                 enc = (qs.get("encoding") or ["utf-8-bom"])[0]
@@ -624,6 +630,26 @@ class MotoScanHandler(BaseHTTPRequestHandler):
         conn.close()
         self.send_json(result, status=201)
 
+    def handle_get_original_file(self, doc_id: str, download: bool = False) -> None:
+        # Find saved file in UPLOADS_DIR matching doc_id prefix
+        prefix = f"{doc_id}."
+        matches = [f for f in os.listdir(UPLOADS_DIR) if f.startswith(prefix)] if os.path.isdir(UPLOADS_DIR) else []
+        if not matches:
+            # Fallback to demo SVG if this is a seeded demo document
+            conn = get_conn()
+            svg = render_demo_invoice_svg(conn, doc_id)
+            conn.close()
+            disp = f'attachment; filename="{doc_id}.svg"' if download else f'inline; filename="{doc_id}.svg"'
+            return self.send_bytes(svg.encode("utf-8"), "image/svg+xml; charset=utf-8", extra_headers={"Content-Disposition": disp})
+
+        fname = matches[0]
+        fpath = os.path.join(UPLOADS_DIR, fname)
+        mime, _ = mimetypes.guess_type(fpath)
+        with open(fpath, "rb") as f:
+            raw = f.read()
+        disp = f'attachment; filename="{fname}"' if download else f'inline; filename="{fname}"'
+        self.send_bytes(raw, mime or "application/octet-stream", extra_headers={"Content-Disposition": disp})
+
     def handle_upload_document(self) -> None:
         conn = get_conn()
         if not self.require_perm(conn, "can_scan", "העלאת תעודות"):
@@ -642,7 +668,15 @@ class MotoScanHandler(BaseHTTPRequestHandler):
         if header.startswith("data:") and ";" in header:
             mime_type = header.split(";")[0].replace("data:", "")
         raw_bytes = base64.b64decode(b64_part)
+        if len(raw_bytes) > 20_000_000:
+            conn.close()
+            return self.send_json({"error": "הקובץ גדול מדי (מקסימום 20MB)"}, status=400)
+
         file_hash = hashlib.sha256(raw_bytes).hexdigest()
+        existing_file = conn.execute(
+            "SELECT id, doc_number FROM documents WHERE tenant_id=? AND file_hash=? LIMIT 1",
+            (DEFAULT_TENANT_ID, file_hash),
+        ).fetchone()
 
         extracted = extract_with_gemini(raw_bytes, mime_type)
         used_model = GEMINI_MODEL
@@ -652,11 +686,44 @@ class MotoScanHandler(BaseHTTPRequestHandler):
             extracted["doc_number"] = f"SCAN-{uuid.uuid4().hex[:4].upper()}"
             used_model = "Demo Extractor (הגדר GEMINI_API_KEY לחילוץ חי)"
 
-        # Only store inline preview if image and <= 2.5MB
-        stored_preview = data_url if (mime_type.startswith("image/") and len(raw_bytes) <= 2_500_000) else None
-        result = ingest_extracted_document(conn, extracted, file_hash=file_hash, ocr_model=used_model, uploaded_data_url=stored_preview)
+        # Ingest document first to get doc_id, then persist the exact original file to UPLOADS_DIR
+        result = ingest_extracted_document(conn, extracted, file_hash=file_hash, ocr_model=used_model, uploaded_data_url=None)
+        doc_id = result["id"]
+
+        ext_map = {
+            "image/jpeg": "jpg",
+            "image/jpg": "jpg",
+            "image/png": "png",
+            "image/webp": "webp",
+            "image/heic": "heic",
+            "application/pdf": "pdf",
+        }
+        ext = ext_map.get(mime_type.lower(), os.path.splitext(filename)[1].lstrip(".").lower() or "bin")
+        os.makedirs(UPLOADS_DIR, exist_ok=True)
+        saved_path = os.path.join(UPLOADS_DIR, f"{doc_id}.{ext}")
+        with open(saved_path, "wb") as out_f:
+            out_f.write(raw_bytes)
+
+        original_url = f"/api/documents/{doc_id}/original"
+        dup_note = f"שים לב: קובץ זהה כבר הועלה בעבר (מסמך {existing_file['doc_number']})" if existing_file else None
+        if dup_note:
+            conn.execute("UPDATE documents SET preview_image_url=?, notes=? WHERE id=?", (original_url, dup_note, doc_id))
+        else:
+            conn.execute("UPDATE documents SET preview_image_url=? WHERE id=?", (original_url, doc_id))
+        conn.commit()
         conn.close()
-        self.send_json({**result, "filename": filename, "used_model": used_model}, status=201)
+        self.send_json(
+            {
+                **result,
+                "filename": filename,
+                "mime_type": mime_type,
+                "saved_bytes": len(raw_bytes),
+                "original_url": original_url,
+                "duplicate_file_warning": bool(existing_file),
+                "used_model": used_model,
+            },
+            status=201,
+        )
 
     def handle_update_line(self, doc_id: str, line_id: str) -> None:
         body = self.read_json_body()
