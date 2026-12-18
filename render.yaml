@@ -17,7 +17,7 @@ services:
       - key: GOOGLE_CLIENT_ID
         value: "683088243468-so3dmp38tmq14qohk3in52ukukbtikbc.apps.googleusercontent.com"
       - key: AMPLITUDE_API_KEY
-        sync: false
+        value: "bd4509ef7c226910db58b3928319db97"
       - key: ALLOW_OPEN_GOOGLE_SIGNUP
         value: "true"
       - key: SESSION_SECRET
