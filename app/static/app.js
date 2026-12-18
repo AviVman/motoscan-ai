@@ -9,6 +9,8 @@ const state = {
   manualChecklist: false,
   expandedLineIds: new Set(),
   highlightLine: null,
+  activePageIndex: 0,
+  stagedPages: [], // [{ id, filename, mimeType, dataUrl }]
   zoomPct: 100,
   dashboard: null,
   ordersImportDraft: null,
@@ -243,6 +245,7 @@ function setView(view, docId = null) {
     if (state.activeDocId !== docId) {
       state.expandedLineIds = new Set();
       state.highlightLine = null;
+      state.activePageIndex = 0;
     }
     state.activeDocId = docId;
     state.manualChecklist = false;
@@ -438,8 +441,8 @@ async function renderHome(root, seq) {
     dropZone.addEventListener("drop", (e) => {
       e.preventDefault();
       dropZone.classList.remove("dragover");
-      const file = e.dataTransfer?.files?.[0];
-      if (file) processUploadedFile(file);
+      const files = Array.from(e.dataTransfer?.files || []);
+      if (files.length) addFilesToStaging(files);
     });
   }
 }
@@ -463,7 +466,7 @@ function renderDocRow(d) {
         <div class="doc-tile-name">${esc(d.extracted_supplier_name || "ספק")}</div>
         <div class="doc-tile-meta">
           ${esc(DOC_TYPE_HE[d.doc_type] || "מסמך")} <span class="ltr">${esc(d.doc_number)}</span>
-          &middot; ${esc(d.doc_date)} &middot; ${d.line_count} פריטים
+          &middot; ${esc(d.doc_date)} &middot; ${d.line_count} פריטים${(d.page_count || 1) > 1 ? ` &middot; <strong>${d.page_count} עמודים</strong>` : ""}
         </div>
       </div>
       <div>${docStatusBadge(d)}</div>
@@ -500,7 +503,12 @@ async function renderReview(root, docId, seq) {
 
   const doc = data.document;
   const lines = data.lines;
+  const pages = data.pages || [];
   const openOrders = data.open_order_lines;
+
+  if (state.activePageIndex >= pages.length) state.activePageIndex = 0;
+  const activePage = pages[state.activePageIndex] || null;
+  const totalPages = pages.length || 1;
 
   const isStep3 = ["approved", "exported"].includes(doc.status);
   const diff = Math.abs(Number(doc.extracted_total || 0) - Number(doc.calculated_total || 0));
@@ -509,7 +517,9 @@ async function renderReview(root, docId, seq) {
   const exceptionLines = lines.filter((l) => !["matched", "non_inventory"].includes(l.match_status));
   const cleanLines = lines.filter((l) => ["matched", "non_inventory"].includes(l.match_status));
 
-  const paperSrc = buildPaperSrc(doc);
+  const paperSrc = activePage ? activePage.url : buildPaperSrc(doc);
+  const downloadSrc = activePage ? `${activePage.url}?download=1` : `/api/documents/${doc.id}/original?download=1`;
+  const activePageIsPdf = activePage ? activePage.mime_type === "application/pdf" : false;
 
   const topBarHtml = `
     <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px">
@@ -552,19 +562,59 @@ async function renderReview(root, docId, seq) {
     </div>
   `;
 
+  const paperThumbsHtml =
+    pages.length > 1
+      ? `
+        <div class="paper-thumbs" aria-label="עמודי המסמך">
+          ${pages
+            .map(
+              (pg, idx) => `
+            <button type="button" class="paper-thumb ${idx === state.activePageIndex ? "active" : ""}" onclick="setActivePage(${idx})">
+              ${
+                pg.mime_type === "application/pdf"
+                  ? `<div class="paper-thumb-pdf">PDF</div>`
+                  : `<img src="${esc(pg.url)}" alt="עמוד ${pg.page_number}" loading="lazy" />`
+              }
+              <span>עמוד ${pg.page_number}</span>
+            </button>`
+            )
+            .join("")}
+        </div>`
+      : "";
+
   const paperPanelHtml = state.showPaper
     ? `
       <aside class="paper-panel">
         <div class="paper-head">
-          <span>מסמך מקורי${state.highlightLine ? ` · שורה ${String(state.highlightLine).padStart(2, "0")}` : ""}</span>
+          <span id="paperHeadLabel">מסמך מקורי${totalPages > 1 ? ` · עמוד ${state.activePageIndex + 1} מתוך ${totalPages}` : ""}${state.highlightLine ? ` · שורה ${String(state.highlightLine).padStart(2, "0")}` : ""}</span>
           <div style="display:flex;gap:4px;align-items:center">
-            <a class="btn btn-sm" href="/api/documents/${doc.id}/original?download=1" title="הורד קובץ מקורי">${ICONS.download}</a>
-            <button class="btn btn-sm" onclick="zoomPaper(-15)" title="הקטן">−</button>
-            <button class="btn btn-sm" onclick="zoomPaper(15)" title="הגדל">+</button>
+            ${
+              totalPages > 1
+                ? `
+              <div class="paper-pager">
+                <button class="btn btn-sm" onclick="stepActivePage(-1)" ${state.activePageIndex === 0 ? "disabled" : ""} title="עמוד קודם">→</button>
+                <span class="paper-page-pill">${state.activePageIndex + 1}/${totalPages}</span>
+                <button class="btn btn-sm" onclick="stepActivePage(1)" ${state.activePageIndex >= totalPages - 1 ? "disabled" : ""} title="עמוד הבא">←</button>
+              </div>`
+                : ""
+            }
+            <a class="btn btn-sm" href="${esc(downloadSrc)}" title="הורד עמוד מקורי">${ICONS.download}</a>
+            ${
+              activePageIsPdf
+                ? ""
+                : `
+              <button class="btn btn-sm" onclick="zoomPaper(-15)" title="הקטן">−</button>
+              <button class="btn btn-sm" onclick="zoomPaper(15)" title="הגדל">+</button>`
+            }
           </div>
         </div>
+        ${paperThumbsHtml}
         <div class="paper-body" id="paperBody">
-          <img id="paperImg" src="${esc(paperSrc)}" style="width:${state.zoomPct}%" alt="צילום המסמך המקורי" onerror="switchPaperToPdfFrame('${esc(paperSrc)}')" />
+          ${
+            activePageIsPdf
+              ? `<iframe src="${esc(paperSrc)}" title="תצוגת PDF מקורי" style="width:100%;height:68vh;border:none;border-radius:6px;background:#ffffff"></iframe>`
+              : `<img id="paperImg" src="${esc(paperSrc)}" style="width:${state.zoomPct}%" alt="צילום המסמך המקורי" onerror="switchPaperToPdfFrame('${esc(paperSrc)}')" />`
+          }
         </div>
       </aside>`
     : "";
@@ -996,6 +1046,16 @@ function zoomPaper(delta) {
   state.zoomPct = Math.max(70, Math.min(200, state.zoomPct + delta));
   const img = document.getElementById("paperImg");
   if (img) img.style.width = `${state.zoomPct}%`;
+}
+
+function setActivePage(idx) {
+  state.activePageIndex = Math.max(0, idx);
+  render();
+}
+
+function stepActivePage(delta) {
+  state.activePageIndex = Math.max(0, state.activePageIndex + delta);
+  render();
 }
 
 function openManualChecklist() {
@@ -1657,25 +1717,142 @@ async function optimizeImageForUpload(file) {
   });
 }
 
-async function processUploadedFile(file) {
-  setLoading(true, "שומר ומפענח את המסמך...", "שומר את הצילום המקורי בארכיון ומחלץ פריטים ומחירים");
+async function addFilesToStaging(files) {
+  if (!files || !files.length) return;
+  const maxPages = 12;
+  const remaining = maxPages - state.stagedPages.length;
+  if (remaining <= 0) {
+    showToast(`אפשר להוסיף עד ${maxPages} עמודים בתעודה אחת`, "danger");
+    return;
+  }
+  const toAdd = files.slice(0, remaining);
+  if (files.length > remaining) {
+    showToast(`נוספו ${remaining} עמודים ראשונים (מקסימום ${maxPages} עמודים לתעודה)`, "danger");
+  }
+  setLoading(true, "טוען את העמודים...", "מכין את הצילומים לשמירה ופענוח");
   try {
-    const { dataUrl, mimeType } = await optimizeImageForUpload(file);
+    for (const file of toAdd) {
+      const { dataUrl, mimeType } = await optimizeImageForUpload(file);
+      state.stagedPages.push({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        filename: file.name || `page_${state.stagedPages.length + 1}.jpg`,
+        mimeType,
+        dataUrl,
+      });
+    }
+  } catch (err) {
+    showToast(err.message || "שגיאה בקריאת הקובץ", "danger");
+  } finally {
+    setLoading(false);
+  }
+  if (state.stagedPages.length) {
+    renderCaptureModal();
+  }
+}
+
+function renderCaptureModal() {
+  const overlay = document.getElementById("captureOverlay");
+  if (!overlay) return;
+  const count = state.stagedPages.length;
+  if (count === 0) {
+    overlay.classList.add("hidden");
+    overlay.innerHTML = "";
+    return;
+  }
+  overlay.classList.remove("hidden");
+  const pagesLabel = count === 1 ? "עמוד 1" : `${count} עמודים`;
+  overlay.innerHTML = `
+    <div class="capture-modal">
+      <div class="capture-head">
+        <div>
+          <h2>העמודים של התעודה ${tip("לתעודה יש יותר מדף אחד? לחץ 'הוסף עוד דף' כדי לצלם או לבחור את הדף הבא. בסוף לחץ 'פעןח תעודה' והמערכת תאחד הכל לתעודה אחת.")}</h2>
+          <p>צילמת או בחרת ${pagesLabel}. אפשר להוסיף עוד דפים של אותה תעודה או להתחיל פענוח.</p>
+        </div>
+        <button type="button" class="btn btn-sm" style="background:#2f3440;border-color:#3e4452;color:#ffffff" onclick="cancelCaptureStaging()" aria-label="סגור">✕</button>
+      </div>
+
+      <div class="capture-body">
+        <div class="capture-grid">
+          ${state.stagedPages
+            .map(
+              (pg, idx) => `
+            <div class="capture-page-card">
+              <button type="button" class="capture-remove-btn" onclick="removeStagedPage('${pg.id}')" title="הסר עמוד" aria-label="הסר עמוד ${idx + 1}">✕</button>
+              ${
+                pg.mimeType === "application/pdf"
+                  ? `<div class="capture-page-pdf"><span style="font-size:18px;font-family:'IBM Plex Mono',monospace">PDF</span><span style="overflow:hidden;text-overflow:ellipsis;max-width:100%">${esc(pg.filename)}</span></div>`
+                  : `<img class="capture-page-thumb" src="${pg.dataUrl}" alt="עמוד ${idx + 1}" />`
+              }
+              <div class="capture-page-meta">
+                <span>עמוד ${idx + 1}</span>
+                <span style="font-size:11px;color:var(--ink-muted);font-weight:500">${pg.mimeType === "application/pdf" ? "PDF" : "תמונה"}</span>
+              </div>
+            </div>`
+            )
+            .join("")}
+
+          ${
+            count < 12
+              ? `
+            <button type="button" class="capture-add-tile" onclick="openCameraPicker()">
+              <span style="font-size:28px;line-height:1">+</span>
+              <span>הוסף עוד דף</span>
+              <span style="font-size:11.5px;font-weight:500;opacity:0.85">מצלמה / גלריה / PDF</span>
+            </button>`
+              : ""
+          }
+        </div>
+      </div>
+
+      <div class="capture-footer">
+        <button type="button" class="btn" onclick="cancelCaptureStaging()">ביטול</button>
+        <button type="button" class="btn btn-accent btn-lg" onclick="submitStagedPages()">
+          ${ICONS.check}<span>פעןח תעודה (${pagesLabel})</span>
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+function removeStagedPage(pageId) {
+  state.stagedPages = state.stagedPages.filter((p) => p.id !== pageId);
+  renderCaptureModal();
+}
+
+function cancelCaptureStaging() {
+  state.stagedPages = [];
+  renderCaptureModal();
+}
+
+async function submitStagedPages() {
+  if (!state.stagedPages.length) return;
+  const pagesPayload = state.stagedPages.map((p) => ({
+    filename: p.filename,
+    mime_type: p.mimeType,
+    data_url: p.dataUrl,
+  }));
+  const count = pagesPayload.length;
+  const pagesLabel = count === 1 ? "עמוד 1" : `${count} עמודים`;
+  cancelCaptureStaging();
+  setLoading(true, `שומר ומפענח תעודה (${pagesLabel})...`, "שומר את כל העמודים המקוריים בארכיון ומאחד פריטים ומחירים");
+  try {
     const res = await api("/api/documents/upload", {
       method: "POST",
-      body: JSON.stringify({
-        filename: file.name,
-        mime_type: mimeType,
-        data_url: dataUrl,
-      }),
+      body: JSON.stringify({ pages: pagesPayload }),
     });
     if (res.duplicate_file_warning) {
       showToast("התעודה נשמרה — שים לב שזוהה קובץ זהה שכבר הועלה בעבר", "danger");
     } else {
-      showToast("הצילום המקורי נשמר והמסמך פוענח בהצלחה!", "success");
+      showToast(
+        count > 1
+          ? `נשמרו ${count} עמודים והתעודה פוענחה בהצלחה!`
+          : "הצילום המקורי נשמר והמסמך פוענח בהצלחה!",
+        "success"
+      );
     }
     trackEvent("document_real_uploaded", {
-      mime_type: mimeType,
+      mime_type: res.mime_type,
+      page_count: res.page_count || count,
       file_size_kb: Math.round((res.saved_bytes || 0) / 1024),
       duplicate_warning: Boolean(res.duplicate_file_warning),
     });
@@ -1688,9 +1865,9 @@ async function processUploadedFile(file) {
 }
 
 document.getElementById("globalFileInput").addEventListener("change", (e) => {
-  const file = e.target.files[0];
+  const files = Array.from(e.target.files || []);
   e.target.value = "";
-  if (file) processUploadedFile(file);
+  if (files.length) addFilesToStaging(files);
 });
 
 // Close open mobile tooltips when clicking outside
@@ -1698,11 +1875,15 @@ document.addEventListener("click", () => {
   document.querySelectorAll(".tip-wrap.open").forEach((el) => el.classList.remove("open"));
 });
 
-// Keyboard shortcut: Esc returns from review to home
+// Keyboard shortcut: Esc closes capture modal or returns from review to home
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && state.view === "review") {
-    if (state.manualChecklist) closeManualChecklist();
-    else setView("home");
+  if (e.key === "Escape") {
+    if (state.stagedPages.length) {
+      cancelCaptureStaging();
+    } else if (state.view === "review") {
+      if (state.manualChecklist) closeManualChecklist();
+      else setView("home");
+    }
   }
 });
 

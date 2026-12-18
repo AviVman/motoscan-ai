@@ -39,6 +39,7 @@ from services import (
     export_approved_batch_csv,
     export_document_csv,
     extract_with_gemini,
+    extract_with_gemini_pages,
     get_nesher_sync_status,
     import_orders_csv,
     import_orders_with_mapping,
@@ -263,6 +264,10 @@ class MotoScanHandler(BaseHTTPRequestHandler):
             if len(parts) == 4 and parts[3] == "original":
                 download = (qs.get("download") or ["0"])[0] == "1"
                 return self.handle_get_original_file(parts[2], download=download)
+            # /api/documents/<id>/pages/<page_number> (serves specific page of multi-page document)
+            if len(parts) == 5 and parts[3] == "pages" and parts[4].isdigit():
+                download = (qs.get("download") or ["0"])[0] == "1"
+                return self.handle_get_document_page(parts[2], int(parts[4]), download=download)
             # /api/documents/<id>/export.csv
             if len(parts) == 4 and parts[3] == "export.csv":
                 enc = (qs.get("encoding") or ["utf-8-bom"])[0]
@@ -486,7 +491,8 @@ class MotoScanHandler(BaseHTTPRequestHandler):
                 """
                 SELECT d.*,
                        (SELECT COUNT(*) FROM document_lines dl WHERE dl.document_id = d.id) AS line_count,
-                       (SELECT COUNT(*) FROM document_lines dl WHERE dl.document_id = d.id AND dl.match_status NOT IN ('matched', 'non_inventory')) AS exception_count
+                       (SELECT COUNT(*) FROM document_lines dl WHERE dl.document_id = d.id AND dl.match_status NOT IN ('matched', 'non_inventory')) AS exception_count,
+                       MAX(1, (SELECT COUNT(*) FROM document_pages dp WHERE dp.document_id = d.id)) AS page_count
                 FROM documents d
                 WHERE d.tenant_id=?
                 ORDER BY d.created_at DESC
@@ -538,7 +544,8 @@ class MotoScanHandler(BaseHTTPRequestHandler):
         sql = """
             SELECT d.*,
                    (SELECT COUNT(*) FROM document_lines dl WHERE dl.document_id = d.id) AS line_count,
-                   (SELECT COUNT(*) FROM document_lines dl WHERE dl.document_id = d.id AND dl.match_status NOT IN ('matched', 'non_inventory')) AS exception_count
+                   (SELECT COUNT(*) FROM document_lines dl WHERE dl.document_id = d.id AND dl.match_status NOT IN ('matched', 'non_inventory')) AS exception_count,
+                   MAX(1, (SELECT COUNT(*) FROM document_pages dp WHERE dp.document_id = d.id)) AS page_count
             FROM documents d
             WHERE d.tenant_id=?
         """
@@ -599,12 +606,28 @@ class MotoScanHandler(BaseHTTPRequestHandler):
                 (DEFAULT_TENANT_ID, doc_id),
             ).fetchall()
         ]
+        page_rows = conn.execute(
+            "SELECT * FROM document_pages WHERE document_id=? ORDER BY page_number ASC",
+            (doc_id,),
+        ).fetchall()
+        pages = [
+            {
+                "id": r["id"],
+                "page_number": r["page_number"],
+                "mime_type": r["mime_type"],
+                "original_filename": r["original_filename"],
+                "file_size_bytes": r["file_size_bytes"],
+                "url": f"/api/documents/{doc_id}/pages/{r['page_number']}",
+            }
+            for r in page_rows
+        ]
         nesher_sync = get_nesher_sync_status(conn)
         conn.close()
         self.send_json(
             {
                 "document": dict(doc),
                 "lines": lines,
+                "pages": pages,
                 "open_order_lines": open_order_lines,
                 "audit_logs": audits,
                 "nesher_sync": nesher_sync,
@@ -633,8 +656,45 @@ class MotoScanHandler(BaseHTTPRequestHandler):
         conn.close()
         self.send_json(result, status=201)
 
+    def handle_get_document_page(self, doc_id: str, page_number: int, download: bool = False) -> None:
+        conn = get_conn()
+        row = conn.execute(
+            "SELECT * FROM document_pages WHERE document_id=? AND page_number=?",
+            (doc_id, page_number),
+        ).fetchone()
+        conn.close()
+        if not row:
+            if page_number == 1:
+                return self.handle_get_original_file(doc_id, download=download)
+            return self.send_json({"error": "עמוד לא נמצא"}, status=404)
+
+        fpath = os.path.join(UPLOADS_DIR, row["storage_filename"])
+        if not os.path.isfile(fpath):
+            return self.send_json({"error": "קובץ העמוד לא נמצא בשרת"}, status=404)
+        with open(fpath, "rb") as f:
+            raw = f.read()
+        fname = row["storage_filename"]
+        disp = f'attachment; filename="{fname}"' if download else f'inline; filename="{fname}"'
+        self.send_bytes(raw, row["mime_type"] or "application/octet-stream", extra_headers={"Content-Disposition": disp})
+
     def handle_get_original_file(self, doc_id: str, download: bool = False) -> None:
-        # Find saved file in UPLOADS_DIR matching doc_id prefix
+        # Prefer page 1 in document_pages if present
+        conn = get_conn()
+        p1 = conn.execute(
+            "SELECT * FROM document_pages WHERE document_id=? ORDER BY page_number ASC LIMIT 1",
+            (doc_id,),
+        ).fetchone()
+        conn.close()
+        if p1:
+            fpath = os.path.join(UPLOADS_DIR, p1["storage_filename"])
+            if os.path.isfile(fpath):
+                with open(fpath, "rb") as f:
+                    raw = f.read()
+                fname = p1["storage_filename"]
+                disp = f'attachment; filename="{fname}"' if download else f'inline; filename="{fname}"'
+                return self.send_bytes(raw, p1["mime_type"] or "application/octet-stream", extra_headers={"Content-Disposition": disp})
+
+        # Fallback to legacy single-file upload matching doc_id prefix
         prefix = f"{doc_id}."
         matches = [f for f in os.listdir(UPLOADS_DIR) if f.startswith(prefix)] if os.path.isdir(UPLOADS_DIR) else []
         if not matches:
@@ -659,29 +719,61 @@ class MotoScanHandler(BaseHTTPRequestHandler):
             conn.close()
             return
         body = self.read_json_body()
-        data_url = body.get("data_url") or ""
-        mime_type = body.get("mime_type") or "image/jpeg"
-        filename = body.get("filename") or "scan.jpg"
+        raw_pages_in = body.get("pages")
+        if isinstance(raw_pages_in, list) and len(raw_pages_in) > 0:
+            pages_input = raw_pages_in
+        else:
+            pages_input = [
+                {
+                    "data_url": body.get("data_url") or "",
+                    "mime_type": body.get("mime_type") or "image/jpeg",
+                    "filename": body.get("filename") or "scan.jpg",
+                }
+            ]
 
-        if "," not in data_url:
+        if len(pages_input) > 12:
             conn.close()
-            return self.send_json({"error": "קובץ לא תקין"}, status=400)
+            return self.send_json({"error": "אפשר להעלות עד 12 עמודים בתעודה אחת"}, status=400)
 
-        header, b64_part = data_url.split(",", 1)
-        if header.startswith("data:") and ";" in header:
-            mime_type = header.split(";")[0].replace("data:", "")
-        raw_bytes = base64.b64decode(b64_part)
-        if len(raw_bytes) > 20_000_000:
-            conn.close()
-            return self.send_json({"error": "הקובץ גדול מדי (מקסימום 20MB)"}, status=400)
+        decoded_pages: list[dict] = []
+        total_bytes = 0
+        for idx, item in enumerate(pages_input, start=1):
+            data_url = str(item.get("data_url") or "")
+            mime_type = str(item.get("mime_type") or "image/jpeg")
+            filename = str(item.get("filename") or f"page_{idx}.jpg")
+            if "," not in data_url:
+                conn.close()
+                return self.send_json({"error": f"עמוד {idx} אינו תקין"}, status=400)
+            header, b64_part = data_url.split(",", 1)
+            if header.startswith("data:") and ";" in header:
+                mime_type = header.split(";")[0].replace("data:", "")
+            raw_bytes = base64.b64decode(b64_part)
+            total_bytes += len(raw_bytes)
+            if total_bytes > 30_000_000:
+                conn.close()
+                return self.send_json({"error": "הקבצים גדולים מדי יחד (מקסימום 30MB)"}, status=400)
+            decoded_pages.append(
+                {
+                    "page_number": idx,
+                    "filename": filename,
+                    "mime_type": mime_type,
+                    "raw_bytes": raw_bytes,
+                    "sha256": hashlib.sha256(raw_bytes).hexdigest(),
+                }
+            )
 
-        file_hash = hashlib.sha256(raw_bytes).hexdigest()
+        if len(decoded_pages) == 1:
+            file_hash = decoded_pages[0]["sha256"]
+        else:
+            combined = "|".join(p["sha256"] for p in decoded_pages).encode("ascii")
+            file_hash = hashlib.sha256(combined).hexdigest()
+
         existing_file = conn.execute(
             "SELECT id, doc_number FROM documents WHERE tenant_id=? AND file_hash=? LIMIT 1",
             (DEFAULT_TENANT_ID, file_hash),
         ).fetchone()
 
-        extracted = extract_with_gemini(raw_bytes, mime_type)
+        extracted = extract_with_gemini_pages([(p["raw_bytes"], p["mime_type"]) for p in decoded_pages])
         used_model = GEMINI_MODEL
         if not extracted:
             # Graceful fallback when GEMINI_API_KEY is not configured during offline client demo
@@ -689,7 +781,7 @@ class MotoScanHandler(BaseHTTPRequestHandler):
             extracted["doc_number"] = f"SCAN-{uuid.uuid4().hex[:4].upper()}"
             used_model = "Demo Extractor (הגדר GEMINI_API_KEY לחילוץ חי)"
 
-        # Ingest document first to get doc_id, then persist the exact original file to UPLOADS_DIR
+        # Ingest document first to get doc_id, then persist every page to UPLOADS_DIR and document_pages
         result = ingest_extracted_document(conn, extracted, file_hash=file_hash, ocr_model=used_model, uploaded_data_url=None)
         doc_id = result["id"]
 
@@ -701,26 +793,71 @@ class MotoScanHandler(BaseHTTPRequestHandler):
             "image/heic": "heic",
             "application/pdf": "pdf",
         }
-        ext = ext_map.get(mime_type.lower(), os.path.splitext(filename)[1].lstrip(".").lower() or "bin")
         os.makedirs(UPLOADS_DIR, exist_ok=True)
-        saved_path = os.path.join(UPLOADS_DIR, f"{doc_id}.{ext}")
-        with open(saved_path, "wb") as out_f:
-            out_f.write(raw_bytes)
+        ts = now_iso()
+        saved_pages_meta = []
+        for p in decoded_pages:
+            ext = ext_map.get(p["mime_type"].lower(), os.path.splitext(p["filename"])[1].lstrip(".").lower() or "bin")
+            storage_name = f"{doc_id}_p{p['page_number']}.{ext}"
+            saved_path = os.path.join(UPLOADS_DIR, storage_name)
+            with open(saved_path, "wb") as out_f:
+                out_f.write(p["raw_bytes"])
+            page_id = f"pg-{uuid.uuid4().hex[:8]}"
+            conn.execute(
+                """
+                INSERT INTO document_pages (
+                    id, document_id, page_number, storage_filename, mime_type,
+                    original_filename, file_size_bytes, sha256_hash, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    page_id,
+                    doc_id,
+                    p["page_number"],
+                    storage_name,
+                    p["mime_type"],
+                    p["filename"],
+                    len(p["raw_bytes"]),
+                    p["sha256"],
+                    ts,
+                ),
+            )
+            saved_pages_meta.append(
+                {
+                    "id": page_id,
+                    "page_number": p["page_number"],
+                    "mime_type": p["mime_type"],
+                    "original_filename": p["filename"],
+                    "file_size_bytes": len(p["raw_bytes"]),
+                    "url": f"/api/documents/{doc_id}/pages/{p['page_number']}",
+                }
+            )
 
-        original_url = f"/api/documents/{doc_id}/original"
+        original_url = f"/api/documents/{doc_id}/pages/1"
         dup_note = f"שים לב: קובץ זהה כבר הועלה בעבר (מסמך {existing_file['doc_number']})" if existing_file else None
         if dup_note:
             conn.execute("UPDATE documents SET preview_image_url=?, notes=? WHERE id=?", (original_url, dup_note, doc_id))
         else:
             conn.execute("UPDATE documents SET preview_image_url=? WHERE id=?", (original_url, doc_id))
+        if len(decoded_pages) > 1:
+            add_audit_log(
+                conn,
+                "document",
+                doc_id,
+                "multipage_uploaded",
+                f"הועלתה תעודה עם {len(decoded_pages)} עמודים",
+                {"page_count": len(decoded_pages), "total_bytes": total_bytes},
+            )
         conn.commit()
         conn.close()
         self.send_json(
             {
                 **result,
-                "filename": filename,
-                "mime_type": mime_type,
-                "saved_bytes": len(raw_bytes),
+                "filename": decoded_pages[0]["filename"],
+                "mime_type": decoded_pages[0]["mime_type"],
+                "page_count": len(decoded_pages),
+                "pages": saved_pages_meta,
+                "saved_bytes": total_bytes,
                 "original_url": original_url,
                 "duplicate_file_warning": bool(existing_file),
                 "used_model": used_model,

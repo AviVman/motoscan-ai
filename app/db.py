@@ -205,6 +205,19 @@ def init_db() -> None:
             manual_entered_v1 INTEGER NOT NULL DEFAULT 0
         );
 
+        CREATE TABLE IF NOT EXISTS document_pages (
+            id TEXT PRIMARY KEY,
+            document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+            page_number INTEGER NOT NULL,
+            storage_filename TEXT NOT NULL,
+            mime_type TEXT NOT NULL,
+            original_filename TEXT,
+            file_size_bytes INTEGER NOT NULL DEFAULT 0,
+            sha256_hash TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            UNIQUE(document_id, page_number)
+        );
+
         CREATE TABLE IF NOT EXISTS audit_logs (
             id TEXT PRIMARY KEY,
             tenant_id TEXT NOT NULL REFERENCES tenants(id),

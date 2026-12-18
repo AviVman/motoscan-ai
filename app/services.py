@@ -354,14 +354,20 @@ def match_line_to_orders(
     }
 
 
-def extract_with_gemini(image_bytes: bytes, mime_type: str) -> dict | None:
-    if not GEMINI_API_KEY:
+def extract_with_gemini_pages(pages: list[tuple[bytes, str]]) -> dict | None:
+    if not GEMINI_API_KEY or not pages:
         return None
 
-    b64_data = base64.b64encode(image_bytes).decode("ascii")
+    multi_hint = (
+        f"המסמך מורכב מ-{len(pages)} עמודים של אותה תעודת משלוח/חשבונית. "
+        "חלץ ואחד את כל שורות הפריטים מכל העמודים לפי הסדר לרשימת lines אחת רציפה, וקח את הסכום הסופי (extracted_total) מהעמוד האחרון. "
+        if len(pages) > 1
+        else ""
+    )
     prompt = (
         "אתה מנוע חילוץ נתונים ממסמכי ספקים למוסך אופנועים בישראל (תעודות משלוח, חשבוניות מס, זיכויים). "
-        "חלץ את כל הנתונים מהמסמך והחזר JSON תקני בלבד במבנה הבא:\n"
+        + multi_hint
+        + "חלץ את כל הנתונים מהמסמך והחזר JSON תקני בלבד במבנה הבא:\n"
         "{\n"
         '  "doc_type": "delivery_note" | "invoice" | "receipt_invoice" | "credit_note",\n'
         '  "supplier_name": string,\n'
@@ -379,15 +385,19 @@ def extract_with_gemini(image_bytes: bytes, mime_type: str) -> dict | None:
         "}"
     )
 
-    payload = {
-        "contents": [
+    parts: list[dict] = [{"text": prompt}]
+    for page_bytes, mime_type in pages:
+        parts.append(
             {
-                "parts": [
-                    {"text": prompt},
-                    {"inline_data": {"mime_type": mime_type, "data": b64_data}},
-                ]
+                "inline_data": {
+                    "mime_type": mime_type,
+                    "data": base64.b64encode(page_bytes).decode("ascii"),
+                }
             }
-        ],
+        )
+
+    payload = {
+        "contents": [{"parts": parts}],
         "generationConfig": {
             "responseMimeType": "application/json",
             "temperature": 0.1,
@@ -402,12 +412,16 @@ def extract_with_gemini(image_bytes: bytes, mime_type: str) -> dict | None:
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with urllib.request.urlopen(req, timeout=60) as resp:
             body = json.loads(resp.read().decode("utf-8"))
             text = body["candidates"][0]["content"]["parts"][0]["text"]
             return json.loads(text)
     except Exception:
         return None
+
+
+def extract_with_gemini(image_bytes: bytes, mime_type: str) -> dict | None:
+    return extract_with_gemini_pages([(image_bytes, mime_type)])
 
 
 def ingest_extracted_document(

@@ -62,8 +62,11 @@
     <main id="viewRoot" class="page-wrap"></main>
   </div>
 
-  <!-- Hidden Quick Camera / Gallery / PDF Picker -->
-  <input type="file" id="globalFileInput" accept="image/*,application/pdf" style="display:none" />
+  <!-- Hidden Quick Camera / Gallery / PDF Picker (Supports Multiple Pages) -->
+  <input type="file" id="globalFileInput" accept="image/*,application/pdf" multiple style="display:none" />
+
+  <!-- Multi-Page Capture Staging Modal -->
+  <div id="captureOverlay" class="capture-overlay hidden" role="dialog" aria-modal="true" aria-label="עמודי התעודה"></div>
 
   <!-- Interactive Onboarding Flow Modal -->
   <div id="onboardingOverlay" class="onboard-overlay hidden" role="dialog" aria-modal="true" aria-label="מדריך התחלה מהירה"></div>
