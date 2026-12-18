@@ -1236,7 +1236,12 @@ class MotoScanHandler(BaseHTTPRequestHandler):
         self.send_json({"ok": True})
 
     def serve_static(self, path: str) -> None:
-        rel = "index.html" if path in ("/", "") else path.lstrip("/")
+        if path in ("/privacy", "/privacy/"):
+            rel = "privacy.html"
+        elif path in ("/", ""):
+            rel = "index.html"
+        else:
+            rel = path.lstrip("/")
         safe_path = os.path.normpath(os.path.join(STATIC_DIR, rel))
         if not safe_path.startswith(STATIC_DIR) or not os.path.isfile(safe_path):
             safe_path = os.path.join(STATIC_DIR, "index.html")
