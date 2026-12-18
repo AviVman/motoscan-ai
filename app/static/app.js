@@ -211,6 +211,7 @@ function tip(text, alignLeft = false) {
 }
 
 function toggleTip(btn, ev) {
+  ev.preventDefault();
   ev.stopPropagation();
   const wrap = btn.closest(".tip-wrap");
   const wasOpen = wrap.classList.contains("open");
@@ -529,7 +530,7 @@ async function renderReview(root, docId, seq) {
         <div>
           <div style="font-size:18px;font-weight:700;line-height:1.2">${esc(doc.extracted_supplier_name || "ספק")}</div>
           <div style="font-size:13px;color:var(--ink-muted)">
-            ${esc(DOC_TYPE_HE[doc.doc_type] || "מסמך")} <span class="ltr">${esc(doc.doc_number)}</span> &middot; ${esc(doc.doc_date)}
+            ${esc(DOC_TYPE_HE[doc.doc_type] || "מסמך")} <span class="ltr">${esc(doc.doc_number)}</span> &middot; <span class="ltr" style="white-space:nowrap">${esc(doc.doc_date)}</span>
           </div>
         </div>
       </div>
@@ -645,11 +646,11 @@ async function renderReview(root, docId, seq) {
                 <span style="font-size:13px;color:var(--ink-muted)">נפתח בעברית נקייה ב-Excel ומוכן להכנסה לנשר.</span>
               </a>
 
-              <button class="handoff-option" onclick="openManualChecklist()">
+              <div class="handoff-option" role="button" tabindex="0" onclick="openManualChecklist()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openManualChecklist();}">
                 <span class="handoff-icon">${ICONS.list}</span>
                 <strong style="font-size:15px">הקלד מהר שורה-שורה ${tip("שימושי אם נשר אצלך לא מקבלת קובץ — מציג רשימה נקייה עם כפתורי 'העתק' וסימון וי על כל חלק שהקלדת.")}</strong>
                 <span style="font-size:13px;color:var(--ink-muted)">רשימה מסודרת עם כפתורי העתקה וסימון וי לכל חלק שהוזן.</span>
-              </button>
+              </div>
             </div>
 
             <div style="margin-top:18px;padding-top:14px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">

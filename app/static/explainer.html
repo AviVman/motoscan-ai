@@ -584,10 +584,12 @@
     }
 
     @media (max-width: 860px) {
-      .video-frame { aspect-ratio: auto; min-height: 540px; }
+      .video-frame { aspect-ratio: auto; min-height: 0; }
       .slide-grid, .steps-3, .roadmap-cols { grid-template-columns: 1fr; }
-      .slide-content { padding: 14px 18px 104px; }
+      .slide-content { padding: 16px 18px 16px; }
       .slide-ribbon { padding: 14px 18px 0; }
+      .subtitle-bar { position: static; padding: 0 14px 16px; }
+      .subtitle-pill { font-size: 14px; padding: 10px 14px; }
     }
   </style>
 </head>
